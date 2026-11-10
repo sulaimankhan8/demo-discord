@@ -1,12 +1,17 @@
 import { createUser } from "../services/user.service.js";
 
 export async function registerUser(req, res) {
-  const { username } = req.body;
+  const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
 
-  if (!username) {
-    return res.status(400).json({ error: "Username required" });
+  if (!username || username.length > 32) {
+    return res.status(400).json({ error: "Username required (max 32 characters)" });
   }
 
-  const user = await createUser(username);
-  res.json(user);
+  try {
+    const user = await createUser(username);
+    res.json(user);
+  } catch (err) {
+    console.error("[POST /users/register]", err);
+    res.status(500).json({ error: "Failed to register user" });
+  }
 }

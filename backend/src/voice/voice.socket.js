@@ -242,8 +242,12 @@ export function initVoiceNamespace(io) {
     console.log(`[VOICE] User connected ${socket.id}`);
 
     /* ---------------- JOIN ROOM ---------------- */
-    socket.on("voice:joinRoom", async ({ roomId, username }, callback) => {
+    socket.on("voice:joinRoom", async ({ roomId, username } = {}, callback) => {
       try {
+        if (typeof roomId !== "string" || !roomId || roomId.length > 64) {
+          return callback?.({ error: "Invalid room id" });
+        }
+        username = typeof username === "string" ? username.trim().slice(0, 32) : "guest";
         log(socket, "JOIN_ROOM", { roomId, username });
 
         const room = await getOrCreateRoom(roomId, voice);
@@ -337,6 +341,7 @@ export function initVoiceNamespace(io) {
 
     /* ---------------- RTP CAPABILITIES ---------------- */
     socket.on("voice:getRtpCapabilities", (_, callback) => {
+      if (typeof callback !== "function") callback = () => {};
       const room = rooms.get(socket.roomId);
       if (!room) return callback({ error: "Room not found" });
 
@@ -345,7 +350,8 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- CREATE TRANSPORT ---------------- */
-    socket.on("voice:createTransport", async ({ type }, callback) => {
+    socket.on("voice:createTransport", async ({ type } = {}, callback) => {
+      if (typeof callback !== "function") callback = () => {};
       try {
         log(socket, "CREATE_TRANSPORT", { type });
 
@@ -409,7 +415,8 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- CONNECT TRANSPORT ---------------- */
-    socket.on("voice:connectTransport", async ({ type, dtlsParameters }, callback) => {
+    socket.on("voice:connectTransport", async ({ type, dtlsParameters } = {}, callback) => {
+      if (typeof callback !== "function") callback = () => {};
       try {
         log(socket, "TRANSPORT_CONNECT", { type });
 
@@ -435,7 +442,8 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- PRODUCE ---------------- */
-    socket.on("voice:produce", async ({ kind, rtpParameters }, callback) => {
+    socket.on("voice:produce", async ({ kind, rtpParameters } = {}, callback) => {
+      if (typeof callback !== "function") callback = () => {};
       try {
         log(socket, "PRODUCE_REQUEST", { kind });
 
@@ -523,7 +531,8 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- CONSUME ---------------- */
-    socket.on("voice:consume", async ({ producerId, rtpCapabilities }, callback) => {
+    socket.on("voice:consume", async ({ producerId, rtpCapabilities } = {}, callback) => {
+      if (typeof callback !== "function") callback = () => {};
       try {
         log(socket, "CONSUME_REQUEST", { producerId });
 

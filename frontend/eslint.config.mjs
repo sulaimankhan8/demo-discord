@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Native projects and generated/static output: not ours to lint.
+    "android/**",
+    "ios/**",
+    "desktop/**",
+    "public/**",
   ]),
 ]);
 

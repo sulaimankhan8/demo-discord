@@ -14,7 +14,7 @@
     "pull": "drizzle-kit pull",
     "generate": "drizzle-kit generate",
     "up": "drizzle-kit up",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test test/meshBridge.test.js",
     "test:mesh-bridge": "node --test test/meshBridge.test.js"
   },
   "keywords": [],

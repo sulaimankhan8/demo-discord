@@ -1,27 +1,29 @@
-import { getXaddStats } from './redis/messageStream/messageStream.js';
-import { redis } from './redis/index.js';
+import { sql } from "drizzle-orm";
+import { getXaddStats } from "./redis/messageStream/messageStream.js";
+import { redis } from "./redis/index.js";
+import { db } from "./db/index.js";
+import { messages } from "./db/schema.js";
 
 export async function getHealthStatus() {
   const xaddStats = getXaddStats();
-  
-  let streamInfo;
+
+  let streamInfo = null;
   try {
-    streamInfo = await redis.xinfo('STREAM', 'stream:messages');
-  } catch (err) {
-    streamInfo = null;
+    streamInfo = await redis.xinfo("STREAM", "stream:messages");
+  } catch {
+    // Stream may not exist yet; report it as empty.
   }
 
-  const dbCount = await db.select({ count: sql`count(*)` }).from(messages);
-console.log({status: 'ok',
-    timestamp: new Date().toISOString(),
-    xadd: xaddStats,
-    stream: {
-      length: streamInfo?.[1] || 0,
-      firstEntry: streamInfo?.[5] || null,
-      lastEntry: streamInfo?.[7] || null,
-    }});
+  let dbCount = null;
+  try {
+    const rows = await db.select({ count: sql`count(*)` }).from(messages);
+    dbCount = Number(rows[0]?.count ?? 0);
+  } catch {
+    // DB unreachable; health still reports Redis-side stats.
+  }
+
   return {
-    status: 'ok',
+    status: "ok",
     timestamp: new Date().toISOString(),
     xadd: xaddStats,
     stream: {
@@ -30,8 +32,7 @@ console.log({status: 'ok',
       lastEntry: streamInfo?.[7] || null,
     },
     db: {
-      count: dbCount[0]?.count || 0,
+      count: dbCount,
     },
-    mismatch: dbCount[0]?.count - xaddStats.successes,
   };
 }

@@ -1,11 +1,11 @@
 import { Queue } from "bullmq";
-import { redis } from "../redis/index.js";
+import { bullConnection } from "../redis/bullConnection.js";
 
 export const analyticsQueue =
   new Queue(
     "analytics",
     {
-      connection: redis,
+      connection: bullConnection,
 
       defaultJobOptions: {
         removeOnComplete: 100,

@@ -8,7 +8,15 @@ export function useAuthSocket() {
     const stored = localStorage.getItem("user");
     if (!stored) return;
 
-    const user = JSON.parse(stored);
+    let user: { id?: string; username?: string };
+    try {
+      user = JSON.parse(stored);
+    } catch {
+      localStorage.removeItem("user");
+      return;
+    }
+    if (!user?.id || !user?.username) return;
+
     const socket = getSocket();
 
     if (!socket.connected) {
@@ -19,6 +27,5 @@ export function useAuthSocket() {
       userId: user.id,
       username: user.username,
     });
-
   }, []);
 }

@@ -16,6 +16,7 @@ export default function Dashboard() {
       router.push("/");
     } else {
       try {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount (SSR/prerender has none), so this hydration must run in an effect.
         setUser(JSON.parse(rawUser));
       } catch {
         router.push("/");

@@ -1,7 +1,8 @@
 import { io, Socket } from "socket.io-client";
+import { SOCKET_URL } from "./config";
 
 export function getVoiceSocket(): Socket {
-  return io(`${process.env.NEXT_PUBLIC_SOCKET_URL}/voice`, {
+  return io(`${SOCKET_URL}/voice`, {
     transports: ["websocket"],
     upgrade: false,
     forceNew: true,
@@ -11,4 +12,3 @@ export function getVoiceSocket(): Socket {
     reconnectionDelayMax: 5000,
   });
 }
-

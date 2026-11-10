@@ -1,6 +1,7 @@
 import Redis from "ioredis";
+import { ENV } from "../utils/env.js";
 
-const redisUrl = new URL(process.env.REDIS_URL || "redis://localhost:6379");
+const redisUrl = new URL(ENV.REDIS_URL);
 
 const BASE_CONFIG = {
   host: redisUrl.hostname,

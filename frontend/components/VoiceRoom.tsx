@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import * as mediasoupClient from "mediasoup-client";
+import type { types as msTypes } from "mediasoup-client";
+import type { Socket } from "socket.io-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthSocket } from "@/hooks/useAuthSocket";
@@ -9,6 +11,16 @@ import { getVoiceSocket } from "@/lib/voiceSocket";
 
 import { soundFx } from "@/lib/soundFx";
 import AppShell from "./AppShell";
+
+/** Socket.IO ack payloads: the data on success, or `{ error }` from the server. */
+type Ack<T> = T & { error?: string };
+
+type TransportParams = Ack<{
+  id: string;
+  iceParameters: msTypes.IceParameters;
+  iceCandidates: msTypes.IceCandidate[];
+  dtlsParameters: msTypes.DtlsParameters;
+}>;
 
 const ROOM_ID = "global-voice";
 const SPEAKER_HOLD = 800;
@@ -39,8 +51,8 @@ type PeerMedia = {
 
 export default function VoiceRoom() {
   const LOG_PREFIX = "[VoiceRoom]";
-  const log = (...args: any[]) => console.log(LOG_PREFIX, ...args);
-  const warn = (...args: any[]) => console.warn(LOG_PREFIX, ...args);
+  const log = (...args: unknown[]) => console.log(LOG_PREFIX, ...args);
+  const warn = (...args: unknown[]) => console.warn(LOG_PREFIX, ...args);
 
   const router = useRouter();
   useAuthSocket();
@@ -58,18 +70,18 @@ export default function VoiceRoom() {
 
   const PAGE_SIZE = mode === "focus" ? 6 : 16;
 
-  const socketRef = useRef<any>(null);
-  const deviceRef = useRef<any>(null);
-  const sendTransportRef = useRef<any>(null);
-  const recvTransportRef = useRef<any>(null);
-  const audioProducerRef = useRef<any>(null);
-  const videoProducerRef = useRef<any>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const deviceRef = useRef<mediasoupClient.Device | null>(null);
+  const sendTransportRef = useRef<msTypes.Transport | null>(null);
+  const recvTransportRef = useRef<msTypes.Transport | null>(null);
+  const audioProducerRef = useRef<msTypes.Producer | null>(null);
+  const videoProducerRef = useRef<msTypes.Producer | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const joiningRef = useRef(false);
   const manuallyLeftRef = useRef(false);
 
   const consumedSetRef = useRef<Set<string>>(new Set());
-  const consumerMapRef = useRef<Map<string, any>>(new Map());
+  const consumerMapRef = useRef<Map<string, msTypes.Consumer>>(new Map());
   const producerOwnerMapRef = useRef<Map<string, { socketId: string; kind: "audio" | "video" }>>(new Map());
 
   const lastSpeakerRef = useRef<string | null>(null);
@@ -349,7 +361,12 @@ export default function VoiceRoom() {
       try {
         log("requesting consume", { producerId, username, socketId, kind });
 
-        const data: any = await new Promise((res) =>
+        const data = await new Promise<Ack<{
+          id: string;
+          producerId: string;
+          kind: "audio" | "video";
+          rtpParameters: msTypes.RtpParameters;
+        }>>((res) =>
           socket.emit(
             "voice:consume",
             {
@@ -388,13 +405,6 @@ export default function VoiceRoom() {
         });
 
         consumer.on("transportclose", () => {
-          removePeerTrack(socketId, consumer.kind as "audio" | "video");
-          consumerMapRef.current.delete(producerId);
-          producerOwnerMapRef.current.delete(producerId);
-          consumedSetRef.current.delete(producerId);
-        });
-
-        consumer.on("producerclose", () => {
           removePeerTrack(socketId, consumer.kind as "audio" | "video");
           consumerMapRef.current.delete(producerId);
           producerOwnerMapRef.current.delete(producerId);
@@ -748,7 +758,7 @@ export default function VoiceRoom() {
       /* ---------- JOIN ROOM ---------- */
       log("emitting voice:joinRoom", { roomId: ROOM_ID, username: user.username });
 
-      const joinRes: any = await new Promise((res) =>
+      const joinRes = await new Promise<Ack<{ joined?: boolean }>>((res) =>
         socket.emit(
           "voice:joinRoom",
           {
@@ -765,7 +775,7 @@ export default function VoiceRoom() {
 
       log("voice room joined successfully");
 
-      const rtpCapabilities = await new Promise<any>((res) =>
+      const rtpCapabilities = await new Promise<Ack<msTypes.RtpCapabilities>>((res) =>
         socket.emit("voice:getRtpCapabilities", null, res)
       );
 
@@ -782,7 +792,7 @@ export default function VoiceRoom() {
       log("device caps", device.rtpCapabilities);
 
       /* ---------- SEND TRANSPORT ---------- */
-      const sendParams = await new Promise<any>((res) =>
+      const sendParams = await new Promise<TransportParams>((res) =>
         socket.emit("voice:createTransport", { type: "send" }, res)
       );
 
@@ -813,22 +823,22 @@ export default function VoiceRoom() {
         socket.emit(
           "voice:connectTransport",
           { type: "send", dtlsParameters },
-          (response: any) => {
-            if (response?.error) return errback(response.error);
+          (response: Ack<object>) => {
+            if (response?.error) return errback(new Error(response.error));
             callback();
           }
         );
       });
 
       sendTransport.on("produce", ({ kind, rtpParameters }, callback, errback) => {
-        socket.emit("voice:produce", { kind, rtpParameters }, (response: any) => {
-          if (response?.error) return errback(response.error);
+        socket.emit("voice:produce", { kind, rtpParameters }, (response: Ack<{ id: string }>) => {
+          if (response?.error) return errback(new Error(response.error));
           callback({ id: response.id });
         });
       });
 
       /* ---------- RECV TRANSPORT ---------- */
-      const recvParams = await new Promise<any>((res) =>
+      const recvParams = await new Promise<TransportParams>((res) =>
         socket.emit("voice:createTransport", { type: "recv" }, res)
       );
 
@@ -859,8 +869,8 @@ export default function VoiceRoom() {
   socket.emit(
     "voice:connectTransport",
     { type: "recv", dtlsParameters },
-    (response: any) => {
-      if (response?.error) return errback(response.error);
+    (response: Ack<object>) => {
+      if (response?.error) return errback(new Error(response.error));
 
       callback();
     }
@@ -968,15 +978,14 @@ setPeers((prev) => ({
 socket.emit("voice:getProducers");
       setJoined(true);
       soundFx.playJoin();
-    } catch (err: any) {
-      warn("Join voice failed:", err?.message || err);
+    } catch (err) {
+      warn("Join voice failed:", err instanceof Error ? err.message : err);
       leaveVoice();
     } finally {
       joiningRef.current = false;
     }
   }, [
     cleanupEverything,
-    consume,
     joined,
     leaveVoice,
     removePeerCompletely,
@@ -1012,7 +1021,8 @@ socket.emit("voice:getProducers");
       }
 
       setPeers((prev) => {
-        const self = prev[socketRef.current?.id];
+        const selfId = socketRef.current?.id;
+        const self = selfId ? prev[selfId] : undefined;
         if (!self) return prev;
 
         return {
@@ -1053,7 +1063,8 @@ socket.emit("voice:getProducers");
         });
 
         setPeers((prev) => {
-          const self = prev[socketRef.current?.id];
+          const selfId = socketRef.current?.id;
+          const self = selfId ? prev[selfId] : undefined;
           if (!self) return prev;
 
           const audioTracks = self.stream.getAudioTracks();
@@ -1115,7 +1126,8 @@ socket.emit("voice:getProducers");
         });
 
         setPeers((prev) => {
-          const self = prev[socketRef.current?.id];
+          const selfId = socketRef.current?.id;
+          const self = selfId ? prev[selfId] : undefined;
           if (!self) return prev;
           
 const finalLocalTracks = [

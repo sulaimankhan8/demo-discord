@@ -1,13 +1,13 @@
 import { db } from "../db/index.js";
 import { messages } from "../db/schema.js";
 import { lt, desc } from "drizzle-orm";
-//import {  recentMessages } from "../socket.js"; // 🔥 NEW
 import { getRecentMessages } from "../redis/chatCache.js";
 import { getBulkMessageReactions } from "../redis/reactions/reactionService.js";
 
 export async function getMessages(req, res) {
   try {
-    const LIMIT = Math.min(Number(req.query.limit ?? 50), 100);
+    const rawLimit = Number(req.query.limit ?? 50);
+    const LIMIT = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
     const rawBefore = typeof req.query.before === "string" ? req.query.before.trim() : null;
     let before = null;
     if (rawBefore) {
@@ -17,9 +17,9 @@ export async function getMessages(req, res) {
       before = BigInt(rawBefore);
     }
 
-    /* ---------------- DB SHORT-CIRCUIT (no pagination + recent cache full + no WAL) ---------------- */
-    const redisRecent = !before ? await getRecentMessages( LIMIT ) : [];
-    
+    /* ---------------- DB SHORT-CIRCUIT (no pagination + recent cache full) ---------------- */
+    const redisRecent = !before ? await getRecentMessages(LIMIT) : [];
+
     const canSkipDb = !before && redisRecent.length >= LIMIT;
 
     if (canSkipDb) {
@@ -37,20 +37,8 @@ export async function getMessages(req, res) {
       });
     }
 
-  
 
-
-//     console.log(
-//  recentMessages.length
-// );
-
-console.log(
- redisRecent.length
-);
     /* ---------------- DB QUERY ---------------- */
-
-
-
     let query = db
       .select({
         id: messages.id,
@@ -70,70 +58,39 @@ console.log(
 
     const dbMessages = await query;
 
-    /* ---------------- IN-MEMORY (WAL) ---------------- */
-    // const walMessages  = Array.from(messageBuffer.values())
-    //   .flat()
-    //   .filter((m) => !before || BigInt(m.snowflake) < before)
-    //   .map((m) => ({
-    //     id: m.id ?? null,
-    //     userId: m.userId,
-    //     username: m.username,
-    //     content: m.content,
-    //     snowflake: m.snowflake.toString(),
-    //     createdAt: m.createdAt,
-    //   }));
+    /* ---------------- RECENT CACHE (hot accelerator) ---------------- */
+    const recent = redisRecent
+      .filter((m) => !before || BigInt(m.snowflake) < before)
+      .map((m) => ({ ...m, id: null }));
 
-      /* ---------------- RECENT CACHE (hot accelerator) ---------------- */
-
-    const recent =
-  redisRecent
-    .filter(
-      (m) =>
-        !before ||
-        BigInt(
-          m.snowflake
-        ) < before
-    )
-    .map((m) => ({
-      ...m,
-      id: null,
-    }));
-
-    /* ---------------- MERGE & SORT (DB wins > WAL > recent) ---------------- */
+    /* ---------------- MERGE & SORT (DB is source of truth) ---------------- */
     const mergedMap = new Map();
-
-    // Merge order: recent < WAL < DB (ensures DB is source of truth)
-    for (const m of [...recent,  ...dbMessages]) {
+    for (const m of [...recent, ...dbMessages]) {
       mergedMap.set(m.snowflake.toString(), m);
     }
 
-    const orderedSnowflakes = [...mergedMap.values()]
+    const merged = [...mergedMap.values()]
       .sort((a, b) => (BigInt(a.snowflake) > BigInt(b.snowflake) ? 1 : -1))
-      .slice(-LIMIT)
-      .map((m) => m.snowflake.toString());
+      .slice(-LIMIT);
 
-    const reactionsMap = await getBulkMessageReactions(orderedSnowflakes);
+    const reactionsMap = await getBulkMessageReactions(
+      merged.map((m) => m.snowflake.toString())
+    );
 
-    const ordered = [...mergedMap.values()]
-      .sort((a, b) => (BigInt(a.snowflake) > BigInt(b.snowflake) ? 1 : -1))
-      .slice(-LIMIT)
-      .map((m) => {
-        const sf = m.snowflake.toString();
-        return {
-          ...m,
-          snowflake: sf,
-          delivered: !!m.id,
-          reactions: reactionsMap.get(sf) || [],
-        };
-      });
+    const ordered = merged.map((m) => {
+      const sf = m.snowflake.toString();
+      return {
+        ...m,
+        snowflake: sf,
+        delivered: !!m.id,
+        reactions: reactionsMap.get(sf) || [],
+      };
+    });
 
     /* ---------------- START-OF-HISTORY FLAG ---------------- */
     const hasMore = ordered.length === LIMIT;
 
-    res.json({
-      messages: ordered,
-      hasMore, // 🔥 CLIENT USES THIS
-    });
+    res.json({ messages: ordered, hasMore });
   } catch (err) {
     console.error("[GET /messages]", err);
     res.status(500).json({ error: "Failed to load messages" });

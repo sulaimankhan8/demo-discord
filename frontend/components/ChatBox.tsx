@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuthSocket } from "@/hooks/useAuthSocket";
 import { soundFx } from "@/lib/soundFx";
 import AppShell from "./AppShell";
+import { API_URL } from "@/lib/config";
 
 type UserPresence = {
   userId: string;
@@ -69,7 +70,7 @@ export default function ChatBox() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<UserPresence[]>([]);
   const [input, setInput] = useState("");
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<{ id: string; username: string } | null>(null);
   const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
   const [inputFocused, setInputFocused] = useState(false);
   const [showMembers, setShowMembers] = useState(true);
@@ -80,7 +81,7 @@ export default function ChatBox() {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const typingTimer = useRef<any>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPrependingRef = useRef(false);
 
   /* ---------- load user ---------- */
@@ -88,15 +89,18 @@ export default function ChatBox() {
     const stored = localStorage.getItem("user");
     if (!stored) return;
     try {
-      setUser(JSON.parse(stored));
-    } catch {}
+      const parsed = JSON.parse(stored);
+      if (parsed?.id && parsed?.username) setUser(parsed);
+    } catch {
+      localStorage.removeItem("user");
+    }
   }, []);
 
   /* ---------- presence ---------- */
   useEffect(() => {
-    const handler = (payload: any) => {
-      if (Array.isArray(payload.users)) {
-        setOnlineUsers(payload.users.filter((u: UserPresence) => u.status === "online"));
+    const handler = (payload: { users: UserPresence[] } | UserPresence) => {
+      if ("users" in payload && Array.isArray(payload.users)) {
+        setOnlineUsers(payload.users.filter((u) => u.status === "online"));
         return;
       }
       const u = payload as UserPresence;
@@ -144,7 +148,7 @@ export default function ChatBox() {
     async function loadInitial() {
       try {
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/messages?limit=50`
+          `${API_URL}/api/messages?limit=50`
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -176,7 +180,7 @@ export default function ChatBox() {
 
     try {
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/messages?before=${oldestSnowflakeRef.current}&limit=50`
+        `${API_URL}/api/messages?before=${oldestSnowflakeRef.current}&limit=50`
       );
       if (!res.ok) throw new Error("History fetch failed");
       const data = await res.json();
@@ -312,7 +316,7 @@ export default function ChatBox() {
       socket.emit("typing:start");
       lastTypingSent.current = now;
     }
-    clearTimeout(typingTimer.current);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => {
       socket.emit("typing:stop");
     }, 1500);
@@ -344,12 +348,12 @@ export default function ChatBox() {
         username: user.username,
         content,
       },
-      (ack: any) => {
+      (ack: { ok?: boolean; snowflake?: string; error?: string }) => {
         if (ack?.ok && ack.snowflake) {
           setMessages((prev) =>
             prev.map((m) =>
               m.snowflake === tempSnowflake
-                ? { ...m, snowflake: ack.snowflake, delivered: true }
+                ? { ...m, snowflake: ack.snowflake!, delivered: true }
                 : m
             )
           );
@@ -397,7 +401,7 @@ export default function ChatBox() {
     socket.emit(
       "message:react",
       { snowflake, channelId: "global-chat", emoji },
-      (ack: any) => {
+      (ack: { ok?: boolean; error?: string }) => {
         if (!ack?.ok) {
           console.error("Reaction failed:", ack?.error);
         }

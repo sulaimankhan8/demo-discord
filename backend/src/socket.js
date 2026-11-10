@@ -6,12 +6,10 @@ import {
   subClient,
 } from "./redis/index.js";
 import {
-  queueMessage,
   appendMessage,
-  incrementReceived,  // ✅ Added
-  getXaddStats,
-  getMetrics,        // ✅ Added
+  incrementReceived,
 } from "./redis/messageStream/messageStream.js";
+import { ENV } from "./utils/env.js";
 import {
   setOnline,
   setOffline,
@@ -35,12 +33,14 @@ import { toggleMessageReaction } from "./redis/reactions/reactionService.js";
 const MAX_OUTBOUND_BATCH = 1000;
 const OUTBOUND_FLUSH_INTERVAL = 5;
 const REACTION_FLUSH_INTERVAL = 250;
+const MAX_CONTENT_LENGTH = 2000;
+const MAX_USERNAME_LENGTH = 32;
+const MAX_CLIENTS = 2000;
+const ALLOWED_EMOJIS = new Set(["like", "heart", "fire", "star"]);
 
 /* ---------------- STATE ---------------- */
 let io;
 const outboundQueue = [];
-export const recentMessages = [];
-const RECENT_LIMIT = 100;
 
 // 250ms Reaction Coalescing Buffer: channel -> Map<snowflake, Map<emoji, { delta: number, total: number }>>
 const reactionBuffer = new Map();
@@ -81,19 +81,10 @@ function scheduleReactionBroadcast() {
 // Track total messages received across all sockets
 let totalMessagesReceived = 0;
 
-
-setInterval(() => {
-  console.log(
-    `[${process.pid}] SERVER_RECEIVED = ${totalMessagesReceived}`
-  );
-}, 5000);
-
-
-function pushRecent(message) {
-  recentMessages.push(message);
-  if (recentMessages.length > RECENT_LIMIT) {
-    recentMessages.shift();
-  }
+if (ENV.DEBUG_METRICS) {
+  setInterval(() => {
+    console.log(`[${process.pid}] SERVER_RECEIVED = ${totalMessagesReceived}`);
+  }, 5000).unref();
 }
 
 /* ---------------- SNOWFLAKE ---------------- */
@@ -138,25 +129,24 @@ export function initSocket(server) {
 
   io.adapter(createAdapter(pubClient, subClient));
   initVoiceNamespace(io);
-  initAckSubscriber();
-
-  // ✅ Socket stats every 5 seconds
-  // setInterval(async () => {
-  //   const stats = await getMetrics();
-  //   console.log('[📊 SOCKET STATS]', {
-  //     clients: io.engine.clientsCount,
-  //     ...stats,
-  //   });
-  // }, 5000);
+  initAckSubscriber().catch((err) =>
+    console.error("[SOCKET] Ack subscriber failed to start:", err)
+  );
 
   io.on("connection", async (socket) => {
-    console.log("[CONNECTED]", process.pid, socket.id);
     socket.join("global-chat");
 
     const users = await getOnlineUsers();
     socket.emit("presence:update", { users });
 
-    socket.on("presence:online", async ({ userId, username }) => {
+    socket.on("presence:online", async (payload) => {
+      const userId = typeof payload?.userId === "string" ? payload.userId.slice(0, 64) : null;
+      const username =
+        typeof payload?.username === "string"
+          ? payload.username.trim().slice(0, MAX_USERNAME_LENGTH)
+          : null;
+      if (!userId || !username) return;
+
       socket.userId = userId;
       socket.username = username;
 
@@ -204,61 +194,57 @@ export function initSocket(server) {
 
 
     /* ---------------- SEND MESSAGE ---------------- */
-    socket.on("send-message", async ({ userId, username, content }, ack) => {
-       try {
-   
-        if (io.engine.clientsCount > 2000) {
-        socket.emit("server-busy");
-        return;
+    socket.on("send-message", async (payload, ack) => {
+      try {
+        if (io.engine.clientsCount > MAX_CLIENTS) {
+          socket.emit("server-busy");
+          return;
+        }
+
+        // Identity comes from the presence handshake on this socket, not from
+        // the message payload, so a client can't spoof another user.
+        const userId = socket.userId;
+        const username = socket.username;
+        const content =
+          typeof payload?.content === "string" ? payload.content.trim() : "";
+
+        if (!userId || !username) {
+          ack?.({ ok: false, error: "Not identified. Send presence:online first." });
+          return;
+        }
+        if (!content || content.length > MAX_CONTENT_LENGTH) {
+          ack?.({ ok: false, error: `Message must be 1-${MAX_CONTENT_LENGTH} characters` });
+          return;
+        }
+
+        const allowed = await canSendMessage(userId);
+        if (!allowed) {
+          socket.emit("rate-limit");
+          ack?.({ ok: false, error: "Rate limited" });
+          return;
+        }
+
+        incrementReceived();
+        totalMessagesReceived++;
+
+        const snowflake = snowflakeGn.generate().toString();
+        const message = {
+          socketId: socket.id,
+          userId,
+          username,
+          content,
+          snowflake,
+          createdAt: new Date().toISOString(),
+        };
+
+        outboundQueue.push(message);
+        await appendMessage(message);
+        ack?.({ ok: true, snowflake });
+      } catch (err) {
+        console.error("[Socket] send-message error:", err);
+        ack?.({ ok: false, error: "Failed to send message" });
       }
-
-      // ✅ Increment received counter
-      incrementReceived();
-      totalMessagesReceived++;
-
-      if (totalMessagesReceived % 1000 === 0) {
-        console.log(`[SOCKET RECEIVED] ${totalMessagesReceived} messages`);
-      }
-
-       // const allowed = await canSendMessage(userId);
-          // if (!allowed) {
-          //   socket.emit("rate-limit");
-          //   return;
-          // }
-          
-      const snowflake = snowflakeGn.generate().toString();
-      const createdAt = new Date();
-      const createdAtISO = createdAt.toISOString();
-
-      const message = {
-        socketId: socket.id,
-        userId,
-        username,
-        content,
-        snowflake,
-        createdAt: createdAtISO,
-      };
-
-      const payload = {
-        ...message,
-        createdAt: createdAtISO,
-      };
-
-      outboundQueue.push(payload);
-      pushRecent(payload);
-      await appendMessage(message);
-    ack?.({
-        ok: true,
-        snowflake,
-      });
-    } catch (err) {
-      ack?.({
-        ok: false,
-        error: err.message,
-      });
-    }
-  }
-);
+    });
 
     /* ---------------- TYPING ---------------- */
     socket.on("typing:start", () => {
@@ -273,11 +259,23 @@ export function initSocket(server) {
     });
 
     /* ---------------- MESSAGE REACTIONS ---------------- */
-    socket.on("message:react", async ({ snowflake, channelId = "global-chat", emoji }, ack) => {
+    socket.on("message:react", async ({ snowflake, channelId = "global-chat", emoji } = {}, ack) => {
       try {
-        const userId = socket.userId || "anonymous";
-        if (!snowflake || !emoji) {
-          ack?.({ ok: false, error: "Missing snowflake or emoji" });
+        const userId = socket.userId;
+        if (!userId) {
+          ack?.({ ok: false, error: "Not identified. Send presence:online first." });
+          return;
+        }
+        if (typeof snowflake !== "string" || !/^\d{1,20}$/.test(snowflake)) {
+          ack?.({ ok: false, error: "Invalid snowflake" });
+          return;
+        }
+        if (!ALLOWED_EMOJIS.has(emoji)) {
+          ack?.({ ok: false, error: "Unknown emoji" });
+          return;
+        }
+        if (typeof channelId !== "string" || channelId.length > 64) {
+          ack?.({ ok: false, error: "Invalid channel" });
           return;
         }
 

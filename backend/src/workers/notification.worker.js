@@ -1,8 +1,8 @@
 import { Worker }
 from "bullmq";
 
-import { redis }
-from "../redis/index.js";
+import { bullConnection }
+from "../redis/bullConnection.js";
 
 import { db }
 from "../db/index.js";
@@ -41,7 +41,7 @@ const worker =
 
     {
       connection:
-        redis,
+        bullConnection,
 
       concurrency: 20,
     }

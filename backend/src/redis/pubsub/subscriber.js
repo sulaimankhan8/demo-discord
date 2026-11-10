@@ -1,7 +1,8 @@
 import Redis from "ioredis";
+import { ENV } from "../../utils/env.js";
 
-// Use the same config as main redis
-export const subscriber = new Redis(process.env.REDIS_URL, {
+// Dedicated connection: a client in subscriber mode can't run normal commands.
+export const subscriber = new Redis(ENV.REDIS_URL, {
   maxRetriesPerRequest: 3,  // ✅ Changed from null
   enableReadyCheck: true,
   connectTimeout: 10000,

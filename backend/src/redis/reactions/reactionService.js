@@ -13,14 +13,19 @@ export async function toggleMessageReaction(snowflake, userId, emoji) {
   const countKey = `reactions:counts:${snowflake}`;
   const usersKey = `reactions:users:${snowflake}:${emoji}`;
 
-  // 1. Check if user already reacted
-  const alreadyReacted = await redis.sismember(usersKey, userId);
+  // SADD doubles as an atomic test-and-set: 1 means this call added the
+  // membership (user is reacting), 0 means it already existed (un-reacting).
+  // The old check-then-write pair could double-count under concurrent clicks.
+  const added = await redis.sadd(usersKey, userId);
 
-  let action = "ADDED";
-  let newCount = 0;
+  let action;
+  let newCount;
 
-  if (alreadyReacted) {
-    // 🔻 User is un-reacting
+  if (added === 1) {
+    action = "ADDED";
+    newCount = await redis.hincrby(countKey, emoji, 1);
+  } else {
+    action = "REMOVED";
     await redis.srem(usersKey, userId);
     newCount = await redis.hincrby(countKey, emoji, -1);
 
@@ -28,11 +33,6 @@ export async function toggleMessageReaction(snowflake, userId, emoji) {
       await redis.hdel(countKey, emoji);
       newCount = 0;
     }
-    action = "REMOVED";
-  } else {
-    // 🔺 User is reacting
-    await redis.sadd(usersKey, userId);
-    newCount = await redis.hincrby(countKey, emoji, 1);
   }
 
   // 2. Append event to Redis Stream for asynchronous database write-behind

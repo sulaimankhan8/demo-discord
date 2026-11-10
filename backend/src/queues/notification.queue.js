@@ -1,9 +1,9 @@
-import {Queue} from 'bullmq';
-import {redis} from '../redis/index.js';
+import { Queue } from "bullmq";
+import { bullConnection } from "../redis/bullConnection.js";
 
 export const notificationQueue = new Queue(
     "notifications",
-    {connection: redis,
+    {connection: bullConnection,
          defaultJobOptions: {
         removeOnComplete: 100,
         removeOnFail: 500,

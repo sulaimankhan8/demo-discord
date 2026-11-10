@@ -33,7 +33,7 @@ interface AppShellProps {
   allowOffline?: boolean;
 }
 
-export default function AppShell({ children, activeChannel = "general-chat", onlineCount = 1, allowOffline = false }: AppShellProps) {
+export default function AppShell({ children, activeChannel = "general-chat", allowOffline = false }: AppShellProps) {
   // The app build uses trailing slashes ("/chat/"); drop them so the checks below match on
   // both web and app. On the web the path never has one, so nothing changes there.
   const pathname = usePathname().replace(/(.)\/+$/, "$1");
@@ -51,6 +51,7 @@ export default function AppShell({ children, activeChannel = "general-chat", onl
     const raw = localStorage.getItem("user");
     if (raw) {
       try {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount (SSR/prerender has none), so this hydration must run in an effect.
         setUser(JSON.parse(raw));
       } catch {
         if (allowOffline) setUser({ username: "Guest" });

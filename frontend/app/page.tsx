@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { soundFx } from "@/lib/soundFx";
 import DownloadApp from "@/components/DownloadApp";
+import { API_URL } from "@/lib/config";
 
 export default function Page() {
   const [username, setUsername] = useState("");
@@ -50,7 +51,7 @@ export default function Page() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/auth/login`, {
+      const res = await fetch(`${API_URL}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: name }),

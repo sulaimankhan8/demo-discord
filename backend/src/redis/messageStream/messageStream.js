@@ -1,5 +1,6 @@
 import { redis } from "../index.js";
 import pLimit from "p-limit";
+import { ENV } from "../../utils/env.js";
 
 export const MESSAGE_STREAM = "stream:messages";
 
@@ -32,7 +33,6 @@ let batchTimer = null;
 let totalQueued = 0;
 let totalFlushed = 0;
 
-console.log(`[MESSAGE-STREAM] BATCH_SIZE=${BATCH_SIZE}, TIMEOUT=${BATCH_TIMEOUT}ms, MAX_FLUSHES=${MAX_CONCURRENT_FLUSHES}`);
 
 // ✅ Increment received counter
 export function incrementReceived() {
@@ -67,7 +67,7 @@ setInterval(async () => {
     }
     await pipeline.exec();
   }
-}, 5000);
+}, 5000).unref();
 
 // ✅ Get shared metrics from Redis
 export async function getMetrics() {
@@ -280,32 +280,33 @@ async function flushQueue() {
   }
 }
 
-// ✅ Monitor queue growth
+// Monitor queue growth (backpressure warnings always on)
 setInterval(() => {
   const queueSize = batchQueue.length;
-  if (queueSize > 1000) {
-    console.warn(`[QUEUE WARNING] ⚠️ Queue size: ${queueSize}`);
-  }
   if (queueSize > 5000) {
-    console.error(`[QUEUE CRITICAL] 🔴 Queue size: ${queueSize} - BACKPRESSURE!`);
+    console.error(`[QUEUE CRITICAL] Queue size: ${queueSize} - BACKPRESSURE!`);
+  } else if (queueSize > 1000) {
+    console.warn(`[QUEUE WARNING] Queue size: ${queueSize}`);
   }
-}, 2000);
+}, 2000).unref();
 
-// ✅ Metrics logging - EVERY 5 SECONDS
-setInterval(async () => {
-  const uptime = Math.round((Date.now() - startTime) / 1000);
-  const stats = await getMetrics();
-  
-  console.log('[📊 PRODUCER METRICS]', {
-    uptime: `${uptime}s`,
-    ...stats,
-    queueSize: batchQueue.length,
-    activeFlushes: activeFlushes,
-    xaddAttempts: xaddAttempts,
-    xaddSuccesses: xaddSuccesses,
-    xaddFailures: xaddFailures,
-  });
-}, 5000);
+// Periodic metrics logging, opt-in via DEBUG_METRICS=1
+if (ENV.DEBUG_METRICS) {
+  setInterval(async () => {
+    const uptime = Math.round((Date.now() - startTime) / 1000);
+    const stats = await getMetrics();
+
+    console.log("[PRODUCER METRICS]", {
+      uptime: `${uptime}s`,
+      ...stats,
+      queueSize: batchQueue.length,
+      activeFlushes,
+      xaddAttempts,
+      xaddSuccesses,
+      xaddFailures,
+    });
+  }, 5000).unref();
+}
 
 // ✅ Graceful shutdown
 async function gracefulShutdown(signal) {

@@ -14,7 +14,7 @@ import {
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
-  username: text("username").notNull(),
+  username: text("username").notNull().unique(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
