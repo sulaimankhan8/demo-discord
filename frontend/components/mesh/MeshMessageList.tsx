@@ -63,8 +63,24 @@ export default function MeshMessageList({ messages, title, description, waitingF
 
       {messages.map((m, i) => {
         const prev = messages[i - 1];
+        if (m.system) {
+          // "Alex is now Sam" (docs/14): a quiet line between messages, not a message.
+          return (
+            <p
+              key={m.id}
+              role="status"
+              className="my-2 px-2 text-center text-[11px] text-muted font-mono"
+              title={`#${m.fingerprint.slice(0, 4)} · ${formatTime(m.timestamp)}`}
+            >
+              {m.text} <span className="opacity-70">#{m.fingerprint.slice(0, 4)}</span>
+            </p>
+          );
+        }
         const clustered =
-          prev && prev.fingerprint === m.fingerprint && Math.abs(m.timestamp - prev.timestamp) < 300_000;
+          prev &&
+          !prev.system &&
+          prev.fingerprint === m.fingerprint &&
+          Math.abs(m.timestamp - prev.timestamp) < 300_000;
 
         return (
           <div

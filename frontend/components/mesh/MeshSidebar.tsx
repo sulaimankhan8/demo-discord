@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { formatFingerprint } from "@/lib/mesh/identity";
-import type { MeshSessionState } from "@/lib/mesh/meshSession";
+import type { MeshRenameResult, MeshSessionState } from "@/lib/mesh/meshSession";
+import { formatRenameDate, MAX_NAME_LENGTH } from "@/lib/profile";
 import { avatarColor, hopLabel } from "./meshUi";
 
 interface Props {
   state: MeshSessionState;
-  onNickname: (name: string) => void;
+  onNickname: (name: string) => MeshRenameResult;
   onSimPosition: (position: number | null) => void;
   onStopSim: () => void;
   onBridge: (enabled: boolean) => void;
@@ -33,17 +34,7 @@ export default function MeshSidebar({ state, onNickname, onSimPosition, onStopSi
         <section>
           <SectionTitle>You</SectionTitle>
           <div className="px-2 mt-1 space-y-2">
-            <label className="block">
-              <span className="text-[10px] text-muted">Name shown to others</span>
-              <input
-                key={me.nickname}
-                defaultValue={me.nickname}
-                maxLength={32}
-                onBlur={(e) => onNickname(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                className="mt-0.5 w-full bg-surface-3 border border-white/[0.06] focus:border-white/[0.18] rounded px-2 py-1 text-xs text-ink outline-none"
-              />
-            </label>
+            <NameEditor name={me.nickname} rules={state.nameRules} onSave={onNickname} />
             <div>
               <span className="text-[10px] text-muted">Your fingerprint</span>
               <div className="text-[11px] text-body font-mono mt-0.5">{formatFingerprint(me.fingerprint)}</div>
@@ -213,6 +204,123 @@ export default function MeshSidebar({ state, onNickname, onSimPosition, onStopSi
       </section>
     </aside>
   );
+}
+
+/**
+ * My name, with a Change button. In the app a change is free in the first 10 minutes, then
+ * once every 7 days, and people nearby see "old is now new" (docs/14).
+ */
+function NameEditor({
+  name,
+  rules,
+  onSave,
+}: {
+  name: string;
+  rules: MeshSessionState["nameRules"];
+  onSave: (name: string) => MeshRenameResult;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [error, setError] = useState<string | null>(null);
+  const now = useMinuteClock();
+  const grace = !!rules && now < rules.graceUntil;
+  const locked = !!rules && !grace && now < rules.lockedUntil;
+
+  const save = () => {
+    const result = onSave(draft);
+    if (result.ok || result.reason === "same") {
+      setEditing(false);
+      setError(null);
+    } else if (result.reason === "cooldown") {
+      setError(`You can change your name again on ${formatRenameDate(result.nextAt)}.`);
+    } else {
+      setError("Enter a name.");
+    }
+  };
+
+  if (!editing) {
+    return (
+      <div>
+        <span className="text-[10px] text-muted">Name shown to others</span>
+        <div className="mt-0.5 flex items-center gap-2">
+          <span className="flex-1 min-w-0 truncate text-xs text-ink font-medium">{name}</span>
+          {locked ? null : (
+            <button
+              onClick={() => {
+                setDraft(name);
+                setError(null);
+                setEditing(true);
+              }}
+              className="shrink-0 text-[10px] text-muted hover:text-ink underline underline-offset-2 cursor-pointer"
+            >
+              Change
+            </button>
+          )}
+        </div>
+        {locked && rules && (
+          <p className="text-[10px] text-muted mt-1 leading-snug">
+            You can change it again on {formatRenameDate(rules.lockedUntil)}.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <label htmlFor="mesh-name" className="text-[10px] text-muted">
+        New name
+      </label>
+      <input
+        id="mesh-name"
+        value={draft}
+        maxLength={MAX_NAME_LENGTH}
+        autoFocus
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        className="mt-0.5 w-full bg-surface-3 border border-white/[0.06] focus:border-white/[0.18] rounded px-2 py-1 text-xs text-ink outline-none"
+      />
+      <p className="text-[10px] text-muted mt-1 leading-snug">
+        {!rules
+          ? "People nearby will see “old name is now new name”."
+          : grace
+            ? "Fixing a typo? Changes in your first 10 minutes are free."
+            : "People nearby will see “old name is now new name”. You can't change it again for 7 days."}
+      </p>
+      {error && <p className="text-[10px] text-warn mt-1 leading-snug">{error}</p>}
+      <div className="mt-1.5 flex gap-1.5">
+        <button
+          onClick={save}
+          disabled={!draft.trim()}
+          className="flex-1 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] text-ink font-semibold disabled:opacity-50 cursor-pointer"
+        >
+          Save
+        </button>
+        <button
+          onClick={() => setEditing(false)}
+          className="flex-1 py-1 rounded bg-white/[0.03] hover:bg-white/[0.08] text-[11px] text-muted cursor-pointer"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The time, updated every minute (enough for "free for 10 minutes" / "locked until"). */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
+import { loadProfile, offlineUser } from "@/lib/profile";
 import { soundFx } from "@/lib/soundFx";
 import MeshIcon from "@/components/icons/MeshIcon";
 import DownloadApp from "@/components/DownloadApp";
@@ -48,17 +49,24 @@ export default function AppShell({ children, activeChannel = "general-chat", all
   });
 
   useEffect(() => {
-    const raw = localStorage.getItem("user");
-    if (raw) {
-      try {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount (SSR/prerender has none), so this hydration must run in an effect.
-        setUser(JSON.parse(raw));
-      } catch {
-        if (allowOffline) setUser({ username: "Guest" });
-        else router.push("/");
-      }
-    } else if (allowOffline) {
-      setUser({ username: "Guest" });
+    let saved: { id?: string; username?: string } | null = null;
+    try {
+      saved = JSON.parse(localStorage.getItem("user") ?? "null");
+    } catch {
+      saved = null;
+    }
+    if (saved?.username) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount (SSR/prerender has none), so this hydration must run in an effect.
+      setUser(saved);
+      return;
+    }
+    // The offline mesh can open without a login, but always as this device's own name
+    // (docs/14). No name picked yet: ask for it once on the start page, instead of "Guest".
+    const profile = allowOffline ? loadProfile() : null;
+    if (profile) {
+      const user = offlineUser(profile);
+      localStorage.setItem("user", JSON.stringify(user));
+      setUser(user);
     } else {
       router.push("/");
     }

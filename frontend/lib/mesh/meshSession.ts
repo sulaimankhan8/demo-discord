@@ -3,6 +3,15 @@
 // (it only reads the username to suggest a nickname).
 
 import { isDesktopApp } from "../desktop";
+import {
+  NAME_COOLDOWN_MS,
+  NAME_GRACE_MS,
+  loadProfile,
+  offlineUser,
+  renameProfile,
+  type Profile,
+  type RenameResult,
+} from "../profile";
 import { watchBluetooth, type BluetoothWatch } from "./bluetoothWatch";
 import { loadIdentity } from "./identity";
 import {
@@ -32,7 +41,15 @@ export interface MeshSessionState extends MeshSnapshot {
   bridgeAvailable: boolean;
   /** The user hasn't turned the bridge off. */
   bridgeEnabled: boolean;
+  /**
+   * Limits on changing my name (app only; the simulator's per-tab names are free). Renames are
+   * free until graceUntil, then allowed again from lockedUntil on (docs/14).
+   */
+  nameRules: { graceUntil: number; lockedUntil: number } | null;
 }
+
+/** What a rename did. On "cooldown", nextAt says when it's allowed again. */
+export type MeshRenameResult = Exclude<RenameResult, { ok: true }> | { ok: true };
 
 const IDLE: MeshSessionState = {
   ...IDLE_SNAPSHOT,
@@ -40,6 +57,7 @@ const IDLE: MeshSessionState = {
   simPosition: null,
   bridgeAvailable: false,
   bridgeEnabled: false,
+  nameRules: null,
 };
 
 // Simulated phones keep their identity per tab (sessionStorage) so every tab is a different
@@ -77,6 +95,8 @@ let bluetoothWatch: BluetoothWatch | null = null;
 let unsubscribe: (() => void) | null = null;
 let mode: MeshMode | null = null;
 let state: MeshSessionState = IDLE;
+/** The device profile while the app mesh runs, read once at start and after renames. */
+let profile: Profile | null = null;
 /** Bumped on every start/stop, so a start that is still loading can tell it was cancelled. */
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -109,6 +129,13 @@ function update(snapshot: MeshSnapshot): void {
     simPosition: simTransport?.getPosition() ?? null,
     bridgeAvailable: !!bridgeUrl(),
     bridgeEnabled: mode ? bridgeEnabledFor(mode) : false,
+    nameRules:
+      mode === "ble" && profile
+        ? {
+            graceUntil: profile.createdAt + NAME_GRACE_MS,
+            lockedUntil: (profile.nameChangedAt ?? profile.createdAt) + NAME_COOLDOWN_MS,
+          }
+        : null,
   };
   for (const l of listeners) l();
 }
@@ -170,6 +197,7 @@ export async function startMesh(nextMode: MeshMode): Promise<void> {
 
   const storage = storageFor(nextMode);
   const keys = KEYS[nextMode];
+  profile = nextMode === "ble" ? loadProfile() : null;
   // In the app, seal secrets with the Keystore/Keychain storage key (C7). Builds whose plugin
   // doesn't have it yet keep working unsealed, as before.
   const storageKey = bleTransport ? await bleTransport.storageKey() : null;
@@ -183,7 +211,7 @@ export async function startMesh(nextMode: MeshMode): Promise<void> {
     transport: bridge ? new CompositeTransport(transport, [bridge]) : transport,
     bridge,
     identity,
-    nickname: safeGet(storage, keys.nickname) ?? defaultNickname(identity.fingerprint, nextMode),
+    nickname: nicknameFor(nextMode, identity.fingerprint),
     // Simulated phones keep history in memory, so reloading a tab shows catch-up sync working.
     store: (store = nextMode === "sim" ? new MemoryMeshStore() : vault ? new SealedMeshStore(new IdbMeshStore(), vault) : new IdbMeshStore()),
     keysProtected: !!vault,
@@ -356,11 +384,32 @@ export async function setMeshBridgeEnabled(enabled: boolean): Promise<void> {
   await restartMesh();
 }
 
-export function setMeshNickname(nickname: string): void {
-  const clean = cleanNickname(nickname);
-  if (!clean || !service || !mode) return;
-  safeSet(storageFor(mode), KEYS[mode].nickname, clean);
-  service.setNickname(clean);
+/**
+ * Changes my name. In the app this is the device profile's name, so it's limited: free in the
+ * first minutes, then once every 7 days (docs/14). The simulator's per-tab names stay free.
+ */
+export function setMeshNickname(nickname: string): MeshRenameResult {
+  if (!service || !mode) return { ok: false, reason: "no_profile" };
+  if (mode === "sim") {
+    const clean = cleanNickname(nickname);
+    if (!clean) return { ok: false, reason: "invalid" };
+    safeSet(sessionStorage, KEYS.sim.nickname, clean);
+    service.setNickname(clean);
+    return { ok: true };
+  }
+  const result = renameProfile(nickname);
+  if (!result.ok) return result;
+  profile = result.profile;
+  service.setNickname(result.profile.name);
+  // An offline session shows the same name in the app header.
+  try {
+    const current = JSON.parse(localStorage.getItem("user") ?? "null") as { id?: string } | null;
+    if (current?.id === result.profile.localId) localStorage.setItem("user", JSON.stringify(offlineUser(result.profile)));
+  } catch {
+    // No saved session to update.
+  }
+  update(service.getSnapshot());
+  return { ok: true };
 }
 
 export function setSimPosition(position: number | null): void {
@@ -370,16 +419,17 @@ export function setSimPosition(position: number | null): void {
   update(service.getSnapshot());
 }
 
-function defaultNickname(fingerprint: string, m: MeshMode): string {
-  let username = "";
-  try {
-    const raw = localStorage.getItem("user");
-    username = raw ? String(JSON.parse(raw)?.username ?? "") : "";
-  } catch {
-    username = "";
-  }
+/**
+ * App: the device profile's name, the one picked on the start page (docs/14).
+ * Simulator: a per-tab name, or the profile name plus a tag so the tabs can be told apart.
+ */
+function nicknameFor(m: MeshMode, fingerprint: string): string {
   const tag = fingerprint.slice(0, 4);
-  if (!username) return `anon-${tag}`;
-  // In the simulator every tab shares one login, so add a tag to tell the tabs apart.
-  return m === "sim" ? `${username}-${tag}` : username;
+  if (m === "sim") {
+    const saved = safeGet(sessionStorage, KEYS.sim.nickname);
+    if (saved) return saved;
+    const name = loadProfile()?.name;
+    return name ? `${name}-${tag}` : `anon-${tag}`;
+  }
+  return profile?.name ?? `anon-${tag}`;
 }

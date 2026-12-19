@@ -1,9 +1,9 @@
 import { defineConfig } from "vitest/config";
 
-// Unit tests for the offline mesh (lib/mesh). Chat and voice have their own tests in /test.
+// Unit tests for the offline mesh (lib/mesh) and the device profile (lib/profile.ts). Chat and voice have their own tests in /test.
 export default defineConfig({
   test: {
-    include: ["lib/mesh/**/*.test.ts"],
+    include: ["lib/mesh/**/*.test.ts", "lib/__tests__/**/*.test.ts"],
     // The relay benchmark is slow; run it with `npm run bench:mesh`.
     exclude: ["**/node_modules/**", "lib/mesh/**/*.bench.test.ts"],
     environment: "node",

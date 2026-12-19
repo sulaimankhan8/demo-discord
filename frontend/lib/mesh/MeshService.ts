@@ -72,6 +72,8 @@ export interface MeshChatMessage {
   mine: boolean;
   /** DMs I sent: whether the recipient confirmed it. */
   status?: "sending" | "delivered" | "failed";
+  /** A line from the app, not a person: "Alex is now Sam" (docs/14). Not saved. */
+  system?: boolean;
 }
 
 export interface MeshPeer {
@@ -309,6 +311,12 @@ export class MeshService {
   private errorCode: TransportError["code"] | undefined;
   private notice: TransportNotice | null = null;
   private nickname: string;
+  /**
+   * The newest name I know for each person (fingerprint), with the sender's timestamp of the
+   * packet it came in, so an old message caught up later can't bring back an old name.
+   * Messages are shown under this name, so one person doesn't appear under several names.
+   */
+  private readonly names = new Map<string, { name: string; at: number }>();
   private groupId = Math.floor(Math.random() * 2 ** 32);
   private timers: ReturnType<typeof setInterval>[] = [];
   private savesSincePrune = 0;
@@ -345,10 +353,11 @@ export class MeshService {
       send: (linkId, packet) => this.sendPacket(linkId, packet),
       onMessage: (m) => this.onMessage(m),
       onAnnounce: (p) => {
+        this.noteName(p.fingerprint, p.nickname, p.timestamp);
         this.peers.set(p.senderKey, {
           key: p.senderKey,
           fingerprint: p.fingerprint,
-          nickname: p.nickname,
+          nickname: this.names.get(p.fingerprint)?.name ?? p.nickname,
           hops: p.hops,
           direct: p.hops === 1,
           lastSeen: this.now(),
@@ -514,7 +523,9 @@ export class MeshService {
   setNickname(nickname: string): void {
     const clean = cleanNickname(nickname);
     if (!clean || clean === this.nickname) return;
+    const previous = this.nickname;
     this.nickname = clean;
+    this.addRenameLines(this.opts.identity.fingerprint, previous, clean, this.now());
     this.router.setNickname(clean);
     if (this.status === "running") this.router.announce();
     this.emit();
@@ -1085,6 +1096,7 @@ export class MeshService {
 
   private onMessage(m: DeliveredMessage): void {
     if (!m.mine) this.noticeGap(m);
+    if (!m.mine) this.noteName(m.fingerprint, m.nickname, m.timestamp);
     const ch = m.channelTag === LOBBY_TAG ? undefined : this.channelForTag(m.channelTag);
     if (ch && isPrivateKind(ch.manifest.kind)) {
       const epoch = this.security.epoch(ch.id);
@@ -1107,7 +1119,7 @@ export class MeshService {
     if (!m.mine) {
       const peer = this.peers.get(m.senderKey);
       if (peer) {
-        peer.nickname = m.nickname;
+        peer.nickname = this.names.get(m.fingerprint)?.name ?? m.nickname;
         peer.lastSeen = this.now();
       }
     }
@@ -1130,6 +1142,46 @@ export class MeshService {
       }
     }
     this.emit();
+  }
+
+  /**
+   * Remembers someone's name. If it's newer than the one I knew and different, adds a line
+   * "Alex is now Sam" to each chat where they already wrote something. quiet: while loading
+   * saved history at start, which only fills in names.
+   */
+  private noteName(fingerprint: string, name: string, at: number, quiet = false): void {
+    if (!name || fingerprint === this.opts.identity.fingerprint) return;
+    const known = this.names.get(fingerprint);
+    if (known && at < known.at) return; // older than what I know (e.g. caught up later)
+    this.names.set(fingerprint, { name, at });
+    if (!known || known.name === name || quiet) return;
+    // Just before the packet that showed the change, so the line comes before their message.
+    this.addRenameLines(fingerprint, known.name, name, at - 1);
+  }
+
+  private addRenameLines(fingerprint: string, from: string, to: string, at: number): void {
+    for (const [tag, list] of this.messages) {
+      if (!list.some((m) => !m.system && m.fingerprint === fingerprint)) continue;
+      this.addMessage(tag, {
+        id: `rename:${fingerprint}:${at}:${to}`,
+        fingerprint,
+        nickname: to,
+        text: `${from} is now ${to}`,
+        timestamp: at,
+        hops: 0,
+        mine: fingerprint === this.opts.identity.fingerprint,
+        system: true,
+      });
+    }
+  }
+
+  /** Shows every message under its sender's newest name (system lines stay as they are). */
+  private withCurrentNames(list: MeshChatMessage[]): MeshChatMessage[] {
+    return list.map((m) => {
+      if (m.system) return m;
+      const name = m.mine ? this.nickname : this.names.get(m.fingerprint)?.name;
+      return name && name !== m.nickname ? { ...m, nickname: name } : m;
+    });
   }
 
   private addMessage(tag: string, msg: MeshChatMessage): void {
@@ -1159,7 +1211,7 @@ export class MeshService {
 
   private unread(tag: string, lastRead: number): number {
     let n = 0;
-    for (const m of this.messages.get(tag) ?? []) if (!m.mine && m.timestamp > lastRead) n++;
+    for (const m of this.messages.get(tag) ?? []) if (!m.mine && !m.system && m.timestamp > lastRead) n++;
     return n;
   }
 
@@ -1201,6 +1253,7 @@ export class MeshService {
       }
       if (!body) continue;
       history.push({ id: s.id, raw: s.raw, timestamp: s.timestamp, channelTag: s.channelTag });
+      if (!s.mine) this.noteName(fingerprintOf(packet.senderKey), body.nickname, s.timestamp, true);
       if (this.hiddenByPolicy(s.channelTag, s.timestamp, s.mine)) continue;
       this.addMessage(s.channelTag, {
         id: s.id,
@@ -1275,7 +1328,10 @@ export class MeshService {
     }));
     const activeChannel = channels.find((c) => c.id === this.activeChannelId) ?? null;
     const activeTag = activeChannel ? this.tagOf(this.registry.get(activeChannel.id)!) : LOBBY_TAG;
-    const directs = this.dms.list();
+    const directs = this.dms.list().map((d) => {
+      const name = this.names.get(d.fingerprint)?.name;
+      return name && name !== d.nickname ? { ...d, nickname: name } : d;
+    });
     const activeDirect = directs.find((d) => d.id === this.activeChannelId) ?? null;
     return {
       status: this.status,
@@ -1284,7 +1340,9 @@ export class MeshService {
       notice: this.notice,
       transport: this.opts.transport.kind,
       me: { nickname: this.nickname, fingerprint: this.opts.identity.fingerprint },
-      messages: activeDirect ? this.dms.messages(activeDirect.id) : (this.messages.get(activeTag) ?? []),
+      messages: this.withCurrentNames(
+        activeDirect ? this.dms.messages(activeDirect.id) : (this.messages.get(activeTag) ?? []),
+      ),
       peers: [...this.peers.values()].sort((a, b) => a.hops - b.hops || a.nickname.localeCompare(b.nickname)),
       links: this.links.size,
       stats: { ...this.router.stats },

@@ -73,6 +73,8 @@ export interface PeerSighting {
   nickname: string;
   hops: number;
   linkId: string;
+  /** When the sender sent this announce (its clock), to order name changes. */
+  timestamp: number;
 }
 
 export interface ChannelSighting {
@@ -598,6 +600,7 @@ export class MeshRouter {
           nickname,
           hops,
           linkId,
+          timestamp: packet.timestamp,
         });
         if (!packet.linkLocal) this.relay(raw, packet.ttl, linkId, RelayPriority.Announce);
         return;
