@@ -45,7 +45,9 @@ public class MeshForegroundService extends Service {
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type);
         } catch (Exception e) {
-            // Android refused (e.g. started from the background). The mesh still works while the app is open.
+            // Android refused (e.g. a permission was taken away). The plugin starts this service with
+            // startService, not startForegroundService, so stopping here can't crash the app.
+            // The mesh still works while the app is open.
             stopSelf();
         }
         return START_NOT_STICKY;

@@ -119,6 +119,12 @@ public class BleMeshEngine {
     private final Map<String, Link> links = new HashMap<>();
     private final Map<String, Long> cooldownUntil = new HashMap<>();
     private final Map<String, Long> firstSeen = new HashMap<>();
+    /**
+     * MTU of incoming connections that aren't mesh links (yet). Android reports every BLE
+     * connection on the phone to our GATT server, headphones and watches included, so a
+     * peripheral link is only made once the other side subscribes to our characteristic.
+     */
+    private final Map<String, Integer> serverMtu = new HashMap<>();
 
     private UUID serviceUuid = DEFAULT_SERVICE_UUID;
     private UUID characteristicUuid = DEFAULT_CHARACTERISTIC_UUID;
@@ -203,6 +209,7 @@ public class BleMeshEngine {
         stopScan();
         stopAdvertising();
         for (Link link : new ArrayList<>(links.values())) removeLink(link);
+        serverMtu.clear();
         pendingAddress = null;
         if (server != null) {
             try {
@@ -265,8 +272,14 @@ public class BleMeshEngine {
 
     /* ---------------- state ---------------- */
 
+    /** Works before start() too, so the web side can re-check after Bluetooth was off. */
     public boolean isBluetoothOn() {
-        return adapter != null && adapter.isEnabled();
+        BluetoothAdapter a = adapter;
+        if (a == null) {
+            BluetoothManager m = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+            a = m == null ? null : m.getAdapter();
+        }
+        return a != null && a.isEnabled();
     }
 
     public boolean isAdvertising() {
@@ -446,16 +459,13 @@ public class BleMeshEngine {
         public void onConnectionStateChange(BluetoothDevice device, int status, int newState) {
             String address = device.getAddress();
             handler.post(() -> {
-                String id = "p:" + address;
+                // Only disconnects matter here. Android reports every BLE connection on the phone
+                // (headphones, watches, our own outgoing links), so a peripheral link is made
+                // only when a phone subscribes to notifications (onDescriptorWriteRequest).
                 if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    Link link = links.get(id);
+                    serverMtu.remove(address);
+                    Link link = links.get("p:" + address);
                     if (link != null) removeLink(link);
-                } else if (newState == BluetoothProfile.STATE_CONNECTED && !links.containsKey(id)) {
-                    // Android also reports our own outgoing connections here, so this link only
-                    // goes "up" once the other phone subscribes to notifications.
-                    Link link = new Link(id, "peripheral", address);
-                    link.device = device;
-                    links.put(id, link);
                 }
             });
         }
@@ -464,8 +474,9 @@ public class BleMeshEngine {
         public void onMtuChanged(BluetoothDevice device, int mtu) {
             String address = device.getAddress();
             handler.post(() -> {
-                Link link = peripheralLink(device, address);
-                link.mtu = mtu;
+                Link link = links.get("p:" + address);
+                if (link != null) link.mtu = mtu;
+                else serverMtu.put(address, mtu); // used if this turns out to be a phone
             });
         }
 
@@ -540,6 +551,8 @@ public class BleMeshEngine {
         if (link == null) {
             link = new Link(id, "peripheral", address);
             link.device = device;
+            Integer mtu = serverMtu.remove(address);
+            if (mtu != null) link.mtu = mtu;
             links.put(id, link);
         }
         return link;

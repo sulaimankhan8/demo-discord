@@ -3,6 +3,7 @@
 // (it only reads the username to suggest a nickname).
 
 import { isDesktopApp } from "../desktop";
+import { watchBluetooth, type BluetoothWatch } from "./bluetoothWatch";
 import { loadIdentity } from "./identity";
 import {
   IDLE_SNAPSHOT,
@@ -71,6 +72,8 @@ let store: MeshStore | null = null;
 let bleTransport: BleTransport | null = null;
 let power: PowerController | null = null;
 let simTransport: DevLinkTransport | null = null;
+/** Restarts the mesh once Bluetooth is back on after "Bluetooth is off" (docs/13). */
+let bluetoothWatch: BluetoothWatch | null = null;
 let unsubscribe: (() => void) | null = null;
 let mode: MeshMode | null = null;
 let state: MeshSessionState = IDLE;
@@ -148,10 +151,15 @@ export async function startMesh(nextMode: MeshMode): Promise<void> {
   if (nextMode === "ble") {
     update({ ...IDLE_SNAPSHOT, status: "starting" });
     // Loaded only in the app, and only when the mesh starts.
-    const { BleLinkTransport } = await import("./transports/BleLinkTransport");
+    const { BleLinkTransport, getBleMeshPlugin } = await import("./transports/BleLinkTransport");
     if (gen !== generation) return; // stopped while loading
     bleTransport = new BleLinkTransport();
     transport = bleTransport;
+    bluetoothWatch = watchBluetooth({
+      plugin: getBleMeshPlugin(),
+      isWaitingForBluetooth,
+      restart: restartMesh,
+    });
   } else {
     safeSet(sessionStorage, SIM_ENABLED_KEY, "1");
     const savedPos = safeGet(sessionStorage, SIM_POSITION_KEY);
@@ -221,6 +229,8 @@ export async function stopMesh(options: { forget?: boolean } = {}): Promise<void
   service = null;
   power?.stop();
   power = null;
+  bluetoothWatch?.stop();
+  bluetoothWatch = null;
   bleTransport = null;
   unsubscribe?.();
   unsubscribe = null;
@@ -240,13 +250,24 @@ export async function restartMesh(): Promise<void> {
   await startMesh(m);
 }
 
-/** Shows Android's "Turn on Bluetooth?" dialog (app only). */
+/** True while the app's mesh is stuck on "Bluetooth is off". */
+function isWaitingForBluetooth(): boolean {
+  return mode === "ble" && state.status === "error" && state.errorCode === "bluetooth_off";
+}
+
+/**
+ * Shows Android's "Turn on Bluetooth?" dialog (app only; iOS and the desktop open Settings),
+ * then starts the mesh again if it was waiting for Bluetooth. If Bluetooth was already on,
+ * Android shows no dialog, and this just restarts the mesh.
+ */
 export async function enableBluetooth(): Promise<void> {
   if (!isNativeApp()) return;
   const { getBleMeshPlugin } = await import("./transports/BleLinkTransport");
-  await getBleMeshPlugin()
+  const result = await getBleMeshPlugin()
     .enableBluetooth()
-    .catch(() => {});
+    .catch(() => undefined);
+  // Without an answer (iOS, desktop, older builds) check the real state before restarting.
+  await bluetoothWatch?.check(!!result?.enabled);
 }
 
 export function sendMeshText(text: string): void {

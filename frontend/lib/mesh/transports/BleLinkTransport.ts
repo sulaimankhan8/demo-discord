@@ -33,7 +33,11 @@ export interface BleMeshPlugin {
   stop(): Promise<void>;
   send(options: { linkId: string; data: string }): Promise<{ queued: boolean }>;
   getState(): Promise<BleMeshState>;
-  enableBluetooth(): Promise<void>;
+  /**
+   * Asks to turn Bluetooth on. Android resolves with { enabled } once the user answers (or at once,
+   * with alreadyOn, if it was on). iOS, the desktop app and older builds resolve with nothing.
+   */
+  enableBluetooth(): Promise<{ enabled?: boolean; alreadyOn?: boolean } | void>;
   addListener(
     event: "linkUp",
     cb: (e: { linkId: string; maxFrameBytes: number; role: string }) => void,
@@ -41,6 +45,8 @@ export interface BleMeshPlugin {
   addListener(event: "linkDown", cb: (e: { linkId: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "data", cb: (e: { linkId: string; data: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "state", cb: (e: BleMeshState) => void): Promise<PluginListenerHandle>;
+  /** Bluetooth turned on or off, sent even while the mesh isn't running (Android, docs/13). */
+  addListener(event: "bluetoothState", cb: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
   // Added in C7. Only called after getCapabilities says they exist.
   getCapabilities(): Promise<Partial<BleCapabilities>>;
   setPowerMode(options: { mode: PowerMode; maxLinks: number }): Promise<void>;

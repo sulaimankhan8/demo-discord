@@ -1,7 +1,10 @@
 package com.demodiscord.app.mesh;
 
 import android.Manifest;
+import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
@@ -10,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
@@ -18,6 +22,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -45,10 +50,37 @@ public class BleMeshPlugin extends Plugin implements BleMeshEngine.Listener {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private BleMeshEngine engine;
+    private boolean bluetoothReceiverRegistered;
+
+    /**
+     * Tells the web side whenever Bluetooth turns on or off, even when the mesh isn't running
+     * (e.g. it failed to start because Bluetooth was off), so it can start again by itself.
+     */
+    private final BroadcastReceiver bluetoothReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
+            if (state != BluetoothAdapter.STATE_ON && state != BluetoothAdapter.STATE_OFF) return;
+            JSObject e = new JSObject();
+            e.put("on", state == BluetoothAdapter.STATE_ON);
+            notifyListeners("bluetoothState", e);
+        }
+    };
 
     @Override
     public void load() {
         engine = new BleMeshEngine(getContext(), this);
+        try {
+            ContextCompat.registerReceiver(
+                getContext(),
+                bluetoothReceiver,
+                new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+            bluetoothReceiverRegistered = true;
+        } catch (Exception ignored) {
+            // Not fatal: the web side also re-checks when the app comes back to the front.
+        }
     }
 
     /* ---------------- permissions ---------------- */
@@ -132,6 +164,13 @@ public class BleMeshPlugin extends Plugin implements BleMeshEngine.Listener {
 
     @Override
     protected void handleOnDestroy() {
+        if (bluetoothReceiverRegistered) {
+            try {
+                getContext().unregisterReceiver(bluetoothReceiver);
+            } catch (Exception ignored) {
+            }
+            bluetoothReceiverRegistered = false;
+        }
         main.post(() -> {
             engine.stop();
             stopForegroundService();
@@ -167,20 +206,39 @@ public class BleMeshPlugin extends Plugin implements BleMeshEngine.Listener {
         main.post(() -> call.resolve(stateObject()));
     }
 
-    /** Shows Android's "Turn on Bluetooth?" dialog. */
+    /**
+     * Shows Android's "Turn on Bluetooth?" dialog and resolves with { enabled } once the user
+     * answers. If Bluetooth is already on (Android shows no dialog then), resolves at once with
+     * { enabled: true, alreadyOn: true }, so the web side can just start the mesh again.
+     */
     @PluginMethod
     public void enableBluetooth(PluginCall call) {
+        if (engine.isBluetoothOn()) {
+            JSObject result = new JSObject();
+            result.put("enabled", true);
+            result.put("alreadyOn", true);
+            call.resolve(result);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && getPermissionState("bluetooth") != PermissionState.GRANTED) {
             call.reject("Bluetooth permission wasn't granted.", "PERMISSION");
             return;
         }
         try {
-            Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
-            getActivity().startActivity(intent);
-            call.resolve();
+            startActivityForResult(call, new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "enableBluetoothDone");
         } catch (Exception e) {
             call.reject("Couldn't open the Bluetooth dialog.", "UNAVAILABLE");
         }
+    }
+
+    @ActivityCallback
+    private void enableBluetoothDone(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject out = new JSObject();
+        // The radio can still be turning on when the dialog closes, so trust the user's answer too.
+        out.put("enabled", result.getResultCode() == Activity.RESULT_OK || engine.isBluetoothOn());
+        out.put("alreadyOn", false);
+        call.resolve(out);
     }
 
     /* ---------------- power, battery, storage key (docs/10 C7) ---------------- */
@@ -296,7 +354,10 @@ public class BleMeshPlugin extends Plugin implements BleMeshEngine.Listener {
 
     private void startForegroundService() {
         try {
-            ContextCompat.startForegroundService(getContext(), new Intent(getContext(), MeshForegroundService.class));
+            // A plain startService (allowed: the app is in front when the mesh starts) instead of
+            // startForegroundService: if the service then can't go foreground, it just stops.
+            // With startForegroundService, Android would crash the app in that case.
+            getContext().startService(new Intent(getContext(), MeshForegroundService.class));
         } catch (Exception e) {
             // Not fatal: the mesh still works while the app is open.
         }
