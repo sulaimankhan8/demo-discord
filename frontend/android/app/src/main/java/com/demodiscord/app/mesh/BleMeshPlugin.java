@@ -282,8 +282,11 @@ public class BleMeshPlugin extends Plugin implements BleMeshEngine.Listener {
     @PluginMethod
     public void getStorageKey(PluginCall call) {
         try {
+            SecureKeyStore.Result stored = SecureKeyStore.getOrCreate(getContext());
             JSObject result = new JSObject();
-            result.put("key", Base64.encodeToString(SecureKeyStore.getOrCreate(getContext()), Base64.NO_WRAP));
+            result.put("key", Base64.encodeToString(stored.key, Base64.NO_WRAP));
+            // The old key couldn't be unlocked and was replaced (docs/15): the web side tells the user.
+            result.put("reset", stored.reset);
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Couldn't open the secure key store.", "UNAVAILABLE");

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { soundFx } from "@/lib/soundFx";
 import DownloadApp from "@/components/DownloadApp";
 import { API_URL } from "@/lib/config";
+import { installBackButton, useBackClose } from "@/lib/backButton";
 import {
   MAX_NAME_LENGTH,
   canRename,
@@ -37,7 +38,12 @@ export default function Page() {
     setProfile(loadProfile());
     setNow(Date.now());
     setReady(true);
+    void installBackButton();
   }, []);
+  useBackClose(renaming, () => {
+    setRenaming(false);
+    setError(null);
+  });
 
   const getAvatarColor = (name: string) => {
     if (!name) return "var(--avatar-0)";

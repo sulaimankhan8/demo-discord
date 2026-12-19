@@ -13,7 +13,7 @@ import {
   type RenameResult,
 } from "../profile";
 import { watchBluetooth, type BluetoothWatch } from "./bluetoothWatch";
-import { loadIdentity } from "./identity";
+import { loadIdentityStatus } from "./identity";
 import {
   IDLE_SNAPSHOT,
   MeshService,
@@ -46,6 +46,12 @@ export interface MeshSessionState extends MeshSnapshot {
    * free until graceUntil, then allowed again from lockedUntil on (docs/14).
    */
   nameRules: { graceUntil: number; lockedUntil: number } | null;
+  /**
+   * Something the user should know about this phone's mesh keys, shown until dismissed: the old
+   * identity couldn't be unlocked (so this phone is someone new), or the secure key store was
+   * reset (docs/15). Usually after restoring the app from a backup.
+   */
+  identityNotice: string | null;
 }
 
 /** What a rename did. On "cooldown", nextAt says when it's allowed again. */
@@ -58,7 +64,11 @@ const IDLE: MeshSessionState = {
   bridgeAvailable: false,
   bridgeEnabled: false,
   nameRules: null,
+  identityNotice: null,
 };
+
+/** Where the identity notice is kept until the user dismisses it (cleared by a wipe too). */
+const IDENTITY_NOTICE_KEY = "mesh:identity-notice";
 
 // Simulated phones keep their identity per tab (sessionStorage) so every tab is a different
 // "phone". The real app keeps it in localStorage.
@@ -136,6 +146,7 @@ function update(snapshot: MeshSnapshot): void {
             lockedUntil: (profile.nameChangedAt ?? profile.createdAt) + NAME_COOLDOWN_MS,
           }
         : null,
+    identityNotice: mode === "ble" ? safeGet(localStorage, IDENTITY_NOTICE_KEY) : null,
   };
   for (const l of listeners) l();
 }
@@ -200,10 +211,30 @@ export async function startMesh(nextMode: MeshMode): Promise<void> {
   profile = nextMode === "ble" ? loadProfile() : null;
   // In the app, seal secrets with the Keystore/Keychain storage key (C7). Builds whose plugin
   // doesn't have it yet keep working unsealed, as before.
-  const storageKey = bleTransport ? await bleTransport.storageKey() : null;
+  const keyInfo = bleTransport ? await bleTransport.storageKeyInfo() : null;
   if (gen !== generation) return;
-  const vault = storageKey ? new KeyVault(storageKey) : null;
-  const identity = loadIdentity(storage, keys.identity, vault);
+  const vault = keyInfo ? new KeyVault(keyInfo.key) : null;
+  const { identity, lostOld } = loadIdentityStatus(storage, keys.identity, vault);
+  if (nextMode === "ble") {
+    const tag = identity.fingerprint.slice(0, 4);
+    if (lostOld) {
+      safeSet(
+        localStorage,
+        IDENTITY_NOTICE_KEY,
+        `This phone couldn't unlock its old mesh identity, so it's someone new on the mesh now (#${tag}). ` +
+          "People and channels that knew the old one won't recognise this phone. This usually happens after " +
+          "restoring the app from a backup or moving to a new phone.",
+      );
+    } else if (keyInfo?.reset) {
+      safeSet(
+        localStorage,
+        IDENTITY_NOTICE_KEY,
+        "This phone's secure key store was reset, usually after the app was restored from a backup. " +
+          "Messages and channel keys locked with the old key can't be opened any more. Your keys are locked " +
+          "again from now on.",
+      );
+    }
+  }
   const url = bridgeUrl();
   const bridge =
     url && bridgeEnabledFor(nextMode) ? new BridgeLinkTransport({ url, onStatus: () => service?.refresh() }) : undefined;
@@ -276,6 +307,12 @@ export async function restartMesh(): Promise<void> {
   if (!m) return;
   await stopMesh();
   await startMesh(m);
+}
+
+/** Hides the identity / key store notice for good. */
+export function dismissMeshIdentityNotice(): void {
+  safeSet(localStorage, IDENTITY_NOTICE_KEY, null);
+  update(service ? service.getSnapshot() : IDLE);
 }
 
 /** True while the app's mesh is stuck on "Bluetooth is off". */

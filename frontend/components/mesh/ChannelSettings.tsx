@@ -49,6 +49,8 @@ function canRemove(mine: Role | undefined, target: Role): boolean {
 
 export default function ChannelSettings({ channel, myFingerprint, peers, admin, onLeave, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
+  /** Leaving takes two taps, so it can't happen by accident. */
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [invite, setInvite] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const isAdmin = (channel.myRole ?? -1) >= Role.Admin;
@@ -270,10 +272,13 @@ export default function ChannelSettings({ channel, myFingerprint, peers, admin, 
 
         <div className="mt-5 flex justify-end">
           <button
-            onClick={onLeave}
+            onClick={() => {
+              if (!confirmLeave) return setConfirmLeave(true);
+              onLeave();
+            }}
             className="px-4 py-2 rounded-md text-xs font-semibold text-danger bg-danger/10 hover:bg-danger/20 cursor-pointer"
           >
-            Leave channel
+            {confirmLeave ? "Tap again to leave" : "Leave channel"}
           </button>
         </div>
       </div>

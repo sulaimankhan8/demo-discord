@@ -51,7 +51,8 @@ export interface BleMeshPlugin {
   getCapabilities(): Promise<Partial<BleCapabilities>>;
   setPowerMode(options: { mode: PowerMode; maxLinks: number }): Promise<void>;
   getBattery(): Promise<BatteryReading>;
-  getStorageKey(): Promise<{ key: string }>;
+  /** reset: the old key couldn't be unlocked and was replaced (Android, docs/15). */
+  getStorageKey(): Promise<{ key: string; reset?: boolean }>;
   deleteStorageKey(): Promise<void>;
 }
 
@@ -97,11 +98,16 @@ export class BleLinkTransport implements LinkTransport {
 
   /** The device storage key from the Keystore/Keychain, or null if this build has none. */
   async storageKey(): Promise<Uint8Array | null> {
+    return (await this.storageKeyInfo())?.key ?? null;
+  }
+
+  /** The storage key, and whether the native side had to replace an old one that wouldn't open. */
+  async storageKeyInfo(): Promise<{ key: Uint8Array; reset: boolean } | null> {
     if (!(await this.capabilities()).storageKey) return null;
     try {
-      const { key } = await this.ble.getStorageKey();
+      const { key, reset } = await this.ble.getStorageKey();
       const bytes = fromBase64(key);
-      return bytes && bytes.length === 32 ? bytes : null;
+      return bytes && bytes.length === 32 ? { key: bytes, reset: !!reset } : null;
     } catch {
       return null;
     }

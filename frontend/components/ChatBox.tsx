@@ -23,6 +23,8 @@ type Reaction = {
 type Message = {
   id?: string;
   delivered?: boolean;
+  /** Mine, and the server never confirmed it (docs/15): shown with a Retry button. */
+  failed?: boolean;
   snowflake: string;
   userId?: string;
   username: string;
@@ -62,6 +64,9 @@ const EMOJI_META: Record<string, { label: string; color: string; hoverBg: string
 };
 
 const AVAILABLE_EMOJIS = ["like", "heart", "fire", "star"];
+
+/** How long to wait for the server to confirm a message before calling it "not sent". */
+const SEND_TIMEOUT_MS = 10_000;
 
 export default function ChatBox() {
   const socket = getSocket();
@@ -323,10 +328,10 @@ export default function ChatBox() {
   };
 
   /* ---------- send ---------- */
-  const send = () => {
-    if (!input.trim() || !user) return;
-    const content = input.trim();
-    const tempSnowflake = `temp-${Date.now()}`;
+  /** Sends a message. Without a confirmation from the server in time, it's marked "not sent". */
+  const sendContent = (content: string) => {
+    if (!user) return;
+    const tempSnowflake = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const optimisticMessage: Message = {
       snowflake: tempSnowflake,
@@ -338,18 +343,24 @@ export default function ChatBox() {
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
-    setInput("");
-    socket.emit("typing:stop");
+    const markFailed = () =>
+      setMessages((prev) => prev.map((m) => (m.snowflake === tempSnowflake ? { ...m, failed: true } : m)));
 
-    socket.emit(
+    // Not connected: don't queue it (it would go out much later, maybe twice after a Retry).
+    if (!socket.connected) {
+      markFailed();
+      return;
+    }
+    socket.emit("typing:stop");
+    socket.timeout(SEND_TIMEOUT_MS).emit(
       "send-message",
       {
         userId: user.id,
         username: user.username,
         content,
       },
-      (ack: { ok?: boolean; snowflake?: string; error?: string }) => {
-        if (ack?.ok && ack.snowflake) {
+      (err: Error | null, ack: { ok?: boolean; snowflake?: string; error?: string }) => {
+        if (!err && ack?.ok && ack.snowflake) {
           setMessages((prev) =>
             prev.map((m) =>
               m.snowflake === tempSnowflake
@@ -357,9 +368,24 @@ export default function ChatBox() {
                 : m
             )
           );
+        } else {
+          markFailed();
         }
       }
     );
+  };
+
+  const send = () => {
+    if (!input.trim() || !user) return;
+    const content = input.trim();
+    setInput("");
+    sendContent(content);
+  };
+
+  /** Drops a message that wasn't sent and sends its text again. */
+  const retry = (m: Message) => {
+    setMessages((prev) => prev.filter((x) => x.snowflake !== m.snowflake));
+    sendContent(m.content);
   };
   const handleToggleReaction = (snowflake: string, emoji: string) => {
     if (!user || snowflake.startsWith("temp-")) return;
@@ -540,7 +566,7 @@ export default function ChatBox() {
                         <span className="text-[10px] text-muted font-mono">
                           {formatTimestamp(m.createdAt)}
                         </span>
-                        {m.snowflake.startsWith("temp-") && (
+                        {!m.failed && m.snowflake.startsWith("temp-") && (
                           <span className="text-[9px] text-warn font-mono">sending…</span>
                         )}
                       </div>
@@ -549,6 +575,19 @@ export default function ChatBox() {
                     <div className="text-[13px] text-body leading-[19px] whitespace-pre-wrap break-words">
                       {m.content}
                     </div>
+
+                    {/* Under the text, so it shows even when grouped with my previous message. */}
+                    {m.failed && (
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-danger font-mono">
+                        Not sent: can&apos;t reach the server.
+                        <button
+                          onClick={() => retry(m)}
+                          className="px-1.5 py-0.5 rounded bg-danger/15 hover:bg-danger/25 text-danger font-semibold cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
 
                     {/* Reaction Badges */}
                     {m.reactions && m.reactions.length > 0 && (

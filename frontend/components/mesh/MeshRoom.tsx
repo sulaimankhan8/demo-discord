@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { useMesh } from "@/hooks/useMesh";
+import { useBackClose } from "@/lib/backButton";
 import { isSimRemembered } from "@/lib/mesh/meshSession";
 import { ChannelKind } from "@/lib/mesh/channels/manifest";
 import { Role } from "@/lib/mesh/channels/membership";
@@ -48,7 +49,15 @@ export default function MeshRoom() {
     openDirect,
     setContactVerified,
     panicWipe,
+    dismissIdentityNotice,
   } = useMesh();
+  /** Channel whose Leave button was tapped once; a second tap within 5 s leaves it. */
+  const [confirmLeave, setConfirmLeave] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmLeave) return;
+    const t = setTimeout(() => setConfirmLeave(null), 5000);
+    return () => clearTimeout(t);
+  }, [confirmLeave]);
   const [verifying, setVerifying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -56,6 +65,13 @@ export default function MeshRoom() {
   const [showChannels, setShowChannels] = useState(false);
   /** Nearby password channel waiting for its password. */
   const [joining, setJoining] = useState<{ id: string; name: string } | null>(null);
+  // Android's Back button closes these panels instead of leaving the page (docs/15).
+  useBackClose(showChannels, () => setShowChannels(false));
+  useBackClose(verifying, () => setVerifying(false));
+  useBackClose(settingsOpen, () => setSettingsOpen(false));
+  useBackClose(inviting, () => setInviting(false));
+  useBackClose(creating, () => setCreating(false));
+  useBackClose(!!joining, () => setJoining(null));
 
   // The mesh only runs while this page is open (see docs/08 §12).
   useEffect(() => {
@@ -86,9 +102,14 @@ export default function MeshRoom() {
   const showList = !!state.mode && state.status !== "error";
   const isPrivate = !!channel && (channel.kind === ChannelKind.Private || channel.kind === ChannelKind.Hidden);
   const requests = channel?.joinRequests?.length ?? 0;
+  const mine = !!channel && channel.ownerFingerprint === state.me?.fingerprint;
+  // This phone made the channel, but with an identity it has since lost (docs/15).
+  const orphaned = !!channel && channel.role === "owner" && !mine;
   const notice = !channel
     ? undefined
-    : channel.waitingForApproval
+    : orphaned
+      ? `This phone made this channel with an earlier identity (#${channel.ownerFingerprint.slice(0, 4)}) that it couldn't unlock any more, usually after the app was restored from a backup. It has to be let in again like anyone else: a member who can let people in will see your request. Or leave the channel.`
+      : channel.waitingForApproval
       ? "Request sent. You'll see the messages once an admin lets you in (it's sent again to every new phone you meet)."
       : requests > 0
         ? `${requests} ${requests === 1 ? "person wants" : "people want"} to join. Open Members to let them in.`
@@ -139,7 +160,10 @@ export default function MeshRoom() {
         {showList && showChannels && (
           // Fixed, not absolute: on phones the app shell's rails leave this page very little width.
           <div className="md:hidden fixed inset-0 z-40 flex">
-            <aside className="w-64 max-w-[80%] bg-surface-1 border-r border-white/[0.06] shadow-2xl">{channelList}</aside>
+            {/* pt-safe/pb-safe: it covers the whole screen, so keep clear of the status and nav bars. */}
+            <aside className="w-64 max-w-[80%] bg-surface-1 border-r border-white/[0.06] shadow-2xl pt-safe pb-safe">
+              {channelList}
+            </aside>
             <button
               aria-label="Close channel list"
               className="flex-1 bg-black/50 cursor-default"
@@ -165,7 +189,7 @@ export default function MeshRoom() {
               <span style={{ color: MESH_ACCENT }}>
                 <MeshIcon className="w-4 h-4" />
               </span>
-              <h2 className="font-display text-xl leading-none text-white truncate">
+              <h2 className="font-display text-xl leading-none text-white truncate min-w-0">
                 {direct ? `@${title}` : title}
               </h2>
               {direct && (
@@ -175,9 +199,10 @@ export default function MeshRoom() {
                 </span>
               )}
               {channel && (
-                <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-dim font-mono">
+                // Phones: hidden, so the channel name keeps the room (the welcome text says the same).
+                <span className="hidden sm:inline-block shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-dim font-mono">
                   {kindLabel(channel.kind).toLowerCase()} · #{channel.ownerFingerprint.slice(0, 4)}
-                  {channel.role === "owner" ? " (you)" : ""}
+                  {mine ? " (you)" : ""}
                 </span>
               )}
               <div className="h-4 w-[1px] bg-white/[0.08] mx-2 hidden sm:block" />
@@ -213,10 +238,18 @@ export default function MeshRoom() {
               )}
               {channel && !isPrivate && (
                 <button
-                  onClick={() => leaveChannel(channel.id)}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-dim bg-white/[0.04] hover:bg-danger/15 hover:text-danger transition cursor-pointer"
+                  onClick={() => {
+                    if (confirmLeave !== channel.id) return setConfirmLeave(channel.id);
+                    setConfirmLeave(null);
+                    leaveChannel(channel.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    confirmLeave === channel.id
+                      ? "text-danger bg-danger/15"
+                      : "text-dim bg-white/[0.04] hover:bg-danger/15 hover:text-danger"
+                  }`}
                 >
-                  Leave
+                  {confirmLeave === channel.id ? (mine ? "Leave your channel?" : "Tap to leave") : "Leave"}
                 </button>
               )}
               {state.mode && (
@@ -253,6 +286,20 @@ export default function MeshRoom() {
             </Notice>
           ) : (
             <>
+              {state.identityNotice && (
+                <div
+                  role="status"
+                  className="mx-4 mt-3 flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-warn/30 bg-warn/10 text-[12px] text-warn"
+                >
+                  <span>{state.identityNotice}</span>
+                  <button
+                    onClick={dismissIdentityNotice}
+                    className="shrink-0 px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-ink text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    OK
+                  </button>
+                </div>
+              )}
               {state.notice && (
                 <div className="mx-4 mt-3 flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-warn/30 bg-warn/10 text-[12px] text-warn">
                   <span>{state.notice.message}</span>

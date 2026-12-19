@@ -36,17 +36,42 @@ export function createIdentity(): MeshIdentity {
  * the way. A sealed secret that no longer opens (its key was wiped) means a new identity.
  */
 export function loadIdentity(storage: Storage, key: string, vault?: KeyVault | null): MeshIdentity {
+  return loadIdentityStatus(storage, key, vault).identity;
+}
+
+/**
+ * Like loadIdentity, and also says whether a saved identity existed but couldn't be opened, so
+ * this phone is now someone new on the mesh (docs/15). The unreadable one is kept under
+ * `<key>:lost` instead of being overwritten, in case its key turns up again.
+ */
+export function loadIdentityStatus(
+  storage: Storage,
+  key: string,
+  vault?: KeyVault | null,
+): { identity: MeshIdentity; lostOld: boolean } {
+  let saved: string | null = null;
   try {
-    const saved = storage.getItem(key);
+    saved = storage.getItem(key);
     const hex = saved && isSealedText(saved) ? (vault?.openText(saved) ?? null) : saved;
     const secret = hex ? fromHex(hex) : null;
     if (secret && secret.length === 32) {
       if (vault && saved && !isSealedText(saved)) storage.setItem(key, vault.sealText(saved));
-      return identityFromSecret(secret);
+      return { identity: identityFromSecret(secret), lostOld: false };
     }
   } catch {
     // Storage unavailable or corrupt: fall through and make a new identity.
   }
+  if (saved) {
+    try {
+      storage.setItem(`${key}:lost`, saved);
+    } catch {
+      // Nowhere to keep it.
+    }
+  }
+  return { identity: newSavedIdentity(storage, key, vault), lostOld: !!saved };
+}
+
+function newSavedIdentity(storage: Storage, key: string, vault?: KeyVault | null): MeshIdentity {
   const identity = createIdentity();
   try {
     const hex = toHex(identity.secretKey);

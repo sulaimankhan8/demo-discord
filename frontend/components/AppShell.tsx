@@ -5,6 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { loadProfile, offlineUser } from "@/lib/profile";
+import { SERVER_STATUS_LABEL, SERVER_STATUS_SHORT, useServerStatus } from "@/hooks/useServerStatus";
+import { installBackButton } from "@/lib/backButton";
+import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 import { soundFx } from "@/lib/soundFx";
 import MeshIcon from "@/components/icons/MeshIcon";
 import DownloadApp from "@/components/DownloadApp";
@@ -72,6 +75,10 @@ export default function AppShell({ children, activeChannel = "general-chat", all
     }
   }, [router, allowOffline]);
 
+  useEffect(() => {
+    void installBackButton();
+  }, []);
+
   const toggleMute = () => {
     const next = !isMicMuted;
     setIsMicMuted(next);
@@ -98,11 +105,17 @@ export default function AppShell({ children, activeChannel = "general-chat", all
     return colors[Math.abs(hash) % colors.length];
   };
 
+  const isMeshActive = pathname === "/mesh";
+  // The real state of the chat server, not a fixed "ONLINE" (docs/15). The mesh doesn't use it.
+  const server = useServerStatus(!isMeshActive);
+  const serverTone = server === "online" ? "text-ok" : server === "connecting" ? "text-dim" : "text-warn";
+  // Phones: the bottom tabs step aside while typing, instead of riding up on the keyboard.
+  const keyboardOpen = useKeyboardOpen();
+
   if (!user) return null;
 
   const isVoiceActive = pathname === "/voice";
   const isChatActive = pathname === "/chat";
-  const isMeshActive = pathname === "/mesh";
   const isIos = platform === "ios";
   const page = PAGE_TITLES[pathname] ?? { kicker: "DEMO DISCORD", title: activeChannel };
 
@@ -119,7 +132,7 @@ export default function AppShell({ children, activeChannel = "general-chat", all
         <div className="contents">
           <div className={`order-1 flex-1 min-w-0 truncate ${isMeshActive ? "font-mono text-[10px] tracking-[0.12em] text-ink" : "text-[12px] font-semibold text-dim"}`}>
             {page.kicker}
-            {!isMeshActive && <span className="text-ok"> · ● ONLINE</span>}
+            {!isMeshActive && <span className={serverTone}> · ● {SERVER_STATUS_SHORT[server]}</span>}
           </div>
           <h1 className={`order-3 basis-full font-display font-semibold tracking-[-0.02em] leading-[1.1] truncate mt-1 ${isIos ? "text-[28px]" : "text-[24px]"}`}>
             {pathname === "/chat" && <span className="text-accent">#</span>}
@@ -380,9 +393,9 @@ export default function AppShell({ children, activeChannel = "general-chat", all
             <div className="flex items-center justify-between px-2.5 py-1.5 bg-voice text-on-accent brut rounded-[12px] text-[11px]">
               <div className="flex items-center gap-1.5 font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-on-accent animate-pulse" />
-                <span>Voice Connected</span>
+                <span>Voice stage</span>
               </div>
-              <span className="text-[10px] font-mono">18ms</span>
+              <span className="text-[10px] font-mono">{SERVER_STATUS_LABEL[server]}</span>
             </div>
           )}
 
@@ -396,13 +409,19 @@ export default function AppShell({ children, activeChannel = "general-chat", all
                 >
                   {user.username?.charAt(0).toUpperCase()}
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-ok border-2 border-surface-0" />
+                <span
+                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-surface-0 ${
+                    isMeshActive || server === "online" ? "bg-ok" : server === "connecting" ? "bg-muted" : "bg-warn"
+                  }`}
+                />
               </div>
               <div className="flex flex-col truncate">
                 <span className="text-xs font-semibold text-ink truncate leading-tight">
                   {user.username}
                 </span>
-                <span className="text-[10px] text-dim font-mono">Online</span>
+                <span className="text-[10px] text-dim font-mono">
+                  {isMeshActive ? "Offline mesh" : SERVER_STATUS_LABEL[server]}
+                </span>
               </div>
             </div>
 
@@ -448,7 +467,7 @@ export default function AppShell({ children, activeChannel = "general-chat", all
       </main>
 
       {/* ---------------- PHONE: BOTTOM TABS (floating pill; the active tab grows into a labelled button) ---------------- */}
-      <div className="md:hidden shrink-0 flex justify-center px-3 pt-2 pb-safe">
+      <div className={`md:hidden shrink-0 justify-center px-3 pt-2 pb-safe ${keyboardOpen ? "hidden" : "flex"}`}>
         <nav aria-label="Main" className="panel rounded-[28px] p-1.5 mb-2 flex gap-1">
           {TABS.map((tab) => {
             const active = pathname === tab.href;

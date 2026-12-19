@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import {
   createMeshChannel,
+  dismissMeshIdentityNotice,
   enableBluetooth,
   getMeshState,
   getServerMeshState,
@@ -51,5 +52,6 @@ export function useMesh() {
     openDirect: openMeshDirect,
     setContactVerified: setMeshContactVerified,
     panicWipe: panicWipeMesh,
+    dismissIdentityNotice: dismissMeshIdentityNotice,
   };
 }

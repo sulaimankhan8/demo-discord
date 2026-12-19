@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import DownloadApp from "@/components/DownloadApp";
+import { useServerStatus } from "@/hooks/useServerStatus";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -23,6 +24,7 @@ export default function Dashboard() {
       }
     }
   }, [router]);
+  const server = useServerStatus();
 
   if (!user) return null;
 
@@ -40,9 +42,24 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-ok/15 border border-ok/30 rounded-md text-xs font-mono text-ok">
-            <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
-            <span>SFU & Stream Connected</span>
+          {/* The real server state (docs/15); it used to say "connected" all the time. */}
+          <div
+            className={`inline-flex items-center gap-2 px-3 py-1 rounded-md text-xs font-mono ${
+              server === "online"
+                ? "bg-ok/15 border border-ok/30 text-ok"
+                : server === "connecting"
+                  ? "bg-white/[0.04] border border-white/[0.08] text-dim"
+                  : "bg-warn/10 border border-warn/30 text-warn"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                server === "online" ? "bg-ok animate-pulse" : server === "connecting" ? "bg-muted" : "bg-warn"
+              }`}
+            />
+            <span>
+              {server === "online" ? "Server connected" : server === "connecting" ? "Connecting…" : "Can't reach the server"}
+            </span>
           </div>
         </header>
 
