@@ -159,6 +159,7 @@ skipped and it adds what this app needs.
    echo 'PASTE THE GITHUB PUBLIC KEY LINE HERE' >> /home/deploy/.ssh/authorized_keys
    chown deploy:deploy /home/deploy/.ssh/authorized_keys
    chmod 600 /home/deploy/.ssh/authorized_keys
+   restorecon -R /home/deploy/.ssh
    reboot
    ```
 
