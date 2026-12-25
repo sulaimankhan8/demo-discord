@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Day 26</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600;700&family=Martian+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1350px;overflow:hidden}
+body{background:#131217;background-image:radial-gradient(120% 55% at 50% -12%,rgba(110,231,160,0.075),rgba(110,231,160,0) 62%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0) 460px);color:#e4e1e8;font-family:'Onest',sans-serif;padding:60px 60px 54px;display:flex;flex-direction:column;gap:26px}
+.top{display:flex;justify-content:space-between;align-items:center;font-family:'Martian Mono',monospace;font-size:20px;letter-spacing:.05em;color:#8c8997}
+.top .l{display:flex;align-items:center;gap:14px}
+.top b{color:#d4f94c;font-weight:500}
+.prog{display:grid;grid-template-columns:repeat(30,1fr);gap:5px;margin-top:-8px}
+.prog i{height:5px;border-radius:3px;display:block}
+h1{font-family:'Unbounded',sans-serif;font-weight:600;font-size:58px;line-height:1.12;letter-spacing:-0.02em;color:#f3f1ec;text-wrap:balance;margin-top:6px}
+h1 em{font-style:normal;color:#6ee7a0}
+.sub{font-size:28px;line-height:1.4;color:#a9a6b3;margin-top:-6px;text-wrap:pretty}
+.stage{position:relative;flex:1;min-height:0;background-color:#1b1a21;background-image:radial-gradient(rgba(255,255,255,0.045) 1.2px,transparent 1.4px);background-size:26px 26px;background-position:13px 13px;border:1px solid rgba(255,255,255,0.09);border-radius:26px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.07),0 24px 48px rgba(6,4,12,.55);overflow:hidden}
+.fit{position:absolute;left:30px;top:30px;transform-origin:0 0;display:flex;flex-direction:column;gap:24px}
+.foot{display:flex;gap:20px;align-items:stretch;font-size:27px;line-height:1.36;color:#f3f1ec;font-weight:500}
+.foot::before{content:"";width:6px;border-radius:3px;background:linear-gradient(#d4f94c,#6ee7a0);flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.chip{font-family:'Martian Mono',monospace;font-size:18px;padding:10px 16px;border-radius:999px;background:#26252e;border:1px solid rgba(255,255,255,0.1);box-shadow:inset 0 1px 0 rgba(255,255,255,0.06)}
+.code{background:#17161c;border:1px solid rgba(255,255,255,0.08);border-radius:16px;overflow:hidden;box-shadow:0 10px 22px rgba(6,4,12,.5)}
+.code-title{font-family:'Martian Mono',monospace;font-size:16px;color:#8c8997;padding:13px 20px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:16px;background:rgba(255,255,255,0.02)}
+.code-title::before{content:"";width:42px;height:10px;flex:none;background:radial-gradient(circle at 5px 5px,#ff8f6e 4px,transparent 4.5px),radial-gradient(circle at 21px 5px,#f7c873 4px,transparent 4.5px),radial-gradient(circle at 37px 5px,#6ee7a0 4px,transparent 4.5px);opacity:.75}
+.code-title span{margin-left:auto}
+.code pre{font-family:'Martian Mono',monospace;font-size:19px;line-height:1.7;color:#e4e1e8;padding:18px 22px;white-space:pre}
+.lbl{font-family:'Martian Mono',monospace;font-size:16px;letter-spacing:.06em;text-transform:uppercase;color:#8c8997}
+table{width:100%;border-collapse:collapse;font-size:22px}
+th{font-family:'Martian Mono',monospace;font-size:15px;letter-spacing:.05em;text-transform:uppercase;color:#8c8997;font-weight:500;text-align:left;padding:0 14px 14px}
+td{padding:16px 14px;border-top:1px solid rgba(255,255,255,0.08);color:#e4e1e8;vertical-align:middle}
+.y{color:#6ee7a0;font-weight:600}.n{color:#ff8f6e;font-weight:600}
+.row{display:flex;gap:22px}
+.box{background:linear-gradient(180deg,#26252e,#1f1e26);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:22px 24px;font-size:22px;line-height:1.4;box-shadow:inset 0 1px 0 rgba(255,255,255,0.06),0 8px 18px rgba(6,4,12,.35)}
+</style></head>
+<body>
+<div class="top"><span class="l"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M7 22 L15 7 L23 22 Z" fill="none" stroke="#6ee7a0" stroke-width="2" stroke-opacity=".55"/><circle cx="15" cy="7" r="4.2" fill="#6ee7a0"/><circle cx="7" cy="22" r="4.2" fill="#6ee7a0"/><circle cx="23" cy="22" r="4.2" fill="#d4f94c"/></svg><span>DAY <b>26</b> / 30</span></span><span>OFFLINE MESH · BUILD LOG</span></div>
+<div class="prog"><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#6ee7a0;opacity:.5"></i><i style="background:#d4f94c"></i><i style="background:rgba(255,255,255,0.09)"></i><i style="background:rgba(255,255,255,0.09)"></i><i style="background:rgba(255,255,255,0.09)"></i><i style="background:rgba(255,255,255,0.09)"></i></div>
+<h1>The UX of an app with no <em>“online”</em></h1>
+<p class="sub">Messages arrive late, out of order, or not at all. The UI has to tell the truth without being scary.</p>
+<div class="stage"><div class="fit"><div class="row" style="gap:18px">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px">
+<div style="width:100%;height:470px;background:#131217;border:2px solid rgba(255,255,255,0.16);border-radius:30px;padding:22px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden"><div style="align-self:center;font-family:'Martian Mono';font-size:16px;color:#6ee7a0;background:#1f1e26;padding:9px 14px;border-radius:999px">● 0 links</div>
+<div style="flex:1;display:flex;align-items:center;justify-content:center"><div style="width:130px;height:130px;border-radius:50%;border:2px solid rgba(110,231,160,.5);display:flex;align-items:center;justify-content:center"><div style="width:70px;height:70px;border-radius:50%;border:2px solid rgba(110,231,160,.8)"></div></div></div>
+<div style="text-align:center;color:#e4e1e8;font-size:20px;line-height:1.3">Looking for phones in range…</div></div>
+<div style="font-size:20px;color:#e4e1e8;text-align:center;line-height:1.3">State, not a blank screen</div></div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px">
+<div style="width:100%;height:470px;background:#131217;border:2px solid rgba(255,255,255,0.16);border-radius:30px;padding:22px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden"><div style="font-family:'Martian Mono';font-size:16px;color:#8c8997">#team</div>
+<div style="background:#1f1e26;border-radius:12px;padding:12px 14px;font-size:20px;line-height:1.3"><b style="color:#b8a4ff">Bob</b><div style="color:#e4e1e8;margin-top:2px">anyone at the gate?</div><div style="font-family:'Martian Mono';font-size:15px;color:#6ee7a0;margin-top:6px">direct</div></div>
+<div style="background:#1f1e26;border-radius:12px;padding:12px 14px;font-size:20px;line-height:1.3"><b style="color:#d4f94c">Carol</b><div style="color:#e4e1e8;margin-top:2px">yes, north side</div><div style="font-family:'Martian Mono';font-size:15px;color:#6ee7a0;margin-top:6px">2 hops</div></div>
+</div>
+<div style="font-size:20px;color:#e4e1e8;text-align:center;line-height:1.3">Every message shows its hops</div></div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:16px">
+<div style="width:100%;height:470px;background:#131217;border:2px solid rgba(255,255,255,0.16);border-radius:30px;padding:22px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden"><div style="font-size:21px;color:#f3f1ec;font-weight:600">Reach</div>
+<div style="border:2px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 14px;font-size:19px"><b style="color:#f3f1ec">Close by</b><div style="color:#a9a6b3;font-size:16px">3 phones away</div></div><div style="border:2px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 14px;font-size:19px"><b style="color:#f3f1ec">Medium</b><div style="color:#a9a6b3;font-size:16px">5 phones away</div></div><div style="border:2px solid #d4f94c;border-radius:12px;padding:12px 14px;font-size:19px"><b style="color:#f3f1ec">Whole mesh</b><div style="color:#a9a6b3;font-size:16px">up to 7 phones away</div></div>
+</div>
+<div style="font-size:20px;color:#e4e1e8;text-align:center;line-height:1.3">Human words, not protocol</div></div>
+</div></div></div>
+<div class="foot"><span>In an offline app, the UI is the user's only view of the network. Design it like an instrument panel.</span></div>
+<script>
+document.fonts.ready.then(() => {
+  const st = document.querySelector(".stage"), fit = document.querySelector(".fit"), P = 30;
+  const W = st.clientWidth - 2 * P, H = st.clientHeight - 2 * P;
+  const hAt = (z) => { fit.style.width = W / z + "px"; return fit.offsetHeight; };
+  // Grow the content to fill the panel (up to 1.3x); shrink it if it doesn't fit.
+  let z = 1;
+  for (let i = 0; i < 10; i++) z = Math.max(0.6, Math.min(1.3, H / hAt(z)));
+  let h = hAt(z);
+  while (h * z > H && z > 0.6) { z *= 0.98; h = hAt(z); }
+  fit.style.transform = "scale(" + z + ")";
+  fit.style.top = P + (H - h * z) / 2 + "px";
+  const bad = [];
+  if (h * z > H + 2) bad.push("stage");
+  for (const el of document.querySelectorAll("h1,.sub,.foot")) if (el.getBoundingClientRect().bottom > 1350) bad.push(el.className || el.tagName);
+  document.body.dataset.overflow = bad.join(",") || "none";
+  document.body.dataset.zoom = z.toFixed(2);
+});
+</script>
+</body></html>
