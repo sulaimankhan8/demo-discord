@@ -11,13 +11,8 @@ const BASE_CONFIG = {
   connectTimeout: 10000,
 
   retryStrategy: (times) => {
-    console.log(`[REDIS] Retry attempt ${times}`);
-
-    if (times > 10) {
-      console.error("[REDIS] Max retries reached");
-      return null;
-    }
-
+    // Never give up: after a Redis restart the process must reconnect by itself.
+    if (times === 1 || times % 10 === 0) console.log(`[REDIS] Retry attempt ${times}`);
     return Math.min(times * 100, 3000);
   },
 

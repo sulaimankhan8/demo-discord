@@ -4,6 +4,14 @@ import { redis } from "./redis/index.js";
 import { db } from "./db/index.js";
 import { messages } from "./db/schema.js";
 
+export async function isReady() {
+  try {
+    return (await redis.ping()) === "PONG";
+  } catch {
+    return false;
+  }
+}
+
 export async function getHealthStatus() {
   const xaddStats = getXaddStats();
 

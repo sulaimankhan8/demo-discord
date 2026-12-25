@@ -100,7 +100,7 @@ async function appendMessageWithRetry(message, retryCount = 0) {
   try {
     const result = await redis.xadd(
       MESSAGE_STREAM,
-      "MAXLEN", "~", 500000,
+      "MAXLEN", "~", ENV.STREAM_MAXLEN,
       "*",
       "snowflake", message.snowflake,
       "socketId", message.socketId,
@@ -159,7 +159,7 @@ export async function appendMessageBatch(messages) {
     for (const message of messages) {
       pipeline.xadd(
         MESSAGE_STREAM,
-        "MAXLEN", "~", 500000,
+        "MAXLEN", "~", ENV.STREAM_MAXLEN,
         "*",
         "snowflake", message.snowflake,
         "socketId", message.socketId,

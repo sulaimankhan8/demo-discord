@@ -1,4 +1,5 @@
 import { redis } from "../index.js";
+import { ENV } from "../../utils/env.js";
 
 /**
  * Toggle a reaction on a message for a given user in Redis.
@@ -39,6 +40,7 @@ export async function toggleMessageReaction(snowflake, userId, emoji) {
   try {
     await redis.xadd(
       "stream:reactions",
+      "MAXLEN", "~", ENV.STREAM_MAXLEN,
       "*",
       "snowflake", snowflake,
       "userId", userId,

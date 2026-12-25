@@ -7,6 +7,11 @@ const { Pool } = pkg;
 
 const pool = new Pool({
   connectionString: ENV.DATABASE_URL,
+  max: ENV.DB_POOL_MAX,
+  connectionTimeoutMillis: 10000,
 });
+
+// Without a listener, the database dropping an idle connection would crash the process.
+pool.on("error", (err) => console.error("[DB] Idle connection error:", err.message));
 
 export const db = drizzle(pool, { schema });

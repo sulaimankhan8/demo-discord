@@ -1,4 +1,5 @@
 import { getNextWorker } from "./mediasoup.js";
+import { guardSocket } from "../utils/guardSocket.js";
 
 const rooms = new Map();
 
@@ -142,7 +143,7 @@ async function getOrCreateRoom(roomId, voice) {
     try {
       console.log(`[VOICE] Creating router for room ${roomId}`);
 
-      const worker = getNextWorker();
+      const { worker, webRtcServer } = getNextWorker();
 
       const router = await worker.createRouter({
         mediaCodecs: [
@@ -185,6 +186,7 @@ async function getOrCreateRoom(roomId, voice) {
 
       const room = {
         router,
+        webRtcServer,
         audioObserver,
         peers: new Map(),
         aS: null,
@@ -239,6 +241,7 @@ export function initVoiceNamespace(io) {
   const voice = io.of("/voice");
 
   voice.on("connection", (socket) => {
+    guardSocket(socket);
     console.log(`[VOICE] User connected ${socket.id}`);
 
     /* ---------------- JOIN ROOM ---------------- */
@@ -249,6 +252,13 @@ export function initVoiceNamespace(io) {
         }
         username = typeof username === "string" ? username.trim().slice(0, 32) : "guest";
         log(socket, "JOIN_ROOM", { roomId, username });
+
+        // Joining again without leaving would strand the old peer's transports.
+        const previous = rooms.get(socket.roomId);
+        if (previous) {
+          cleanupPeer(previous, socket, "rejoin");
+          socket.leave(socket.roomId);
+        }
 
         const room = await getOrCreateRoom(roomId, voice);
 
@@ -304,7 +314,8 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- VISIBLE USERS ---------------- */
-    socket.on("voice:updateVisible", ({ visibleUsers, mode }) => {
+    socket.on("voice:updateVisible", ({ visibleUsers, mode } = {}) => {
+      if (!Array.isArray(visibleUsers) || !Object.hasOwn(MAX_VIDEO_STREAMS, mode)) return;
       const room = rooms.get(socket.roomId);
       if (!room) return;
 
@@ -327,7 +338,7 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- MEDIA STATE ---------------- */
-    socket.on("voice:mediaState", ({ audio, video }) => {
+    socket.on("voice:mediaState", ({ audio, video } = {}) => {
       if (!socket.roomId) return;
       const room = rooms.get(socket.roomId);
       if (!room) return;
@@ -368,12 +379,7 @@ export function initVoiceNamespace(io) {
         if (!peer) return callback({ error: "Peer not found" });
 
         const transport = await router.createWebRtcTransport({
-          listenIps: [
-            {
-              ip: "0.0.0.0",
-              announcedIp: process.env.PUBLIC_IP || "127.0.0.1",
-            },
-          ],
+          webRtcServer: room.webRtcServer,
           enableUdp: true,
           enableTcp: true,
           preferUdp: true,
@@ -593,7 +599,7 @@ export function initVoiceNamespace(io) {
     });
 
     /* ---------------- CLOSE CONSUMER ---------------- */
-    socket.on("voice:closeConsumer", ({ producerId }) => {
+    socket.on("voice:closeConsumer", ({ producerId } = {}) => {
       const room = rooms.get(socket.roomId);
       if (!room) return;
       const peer = room.peers.get(socket.id);

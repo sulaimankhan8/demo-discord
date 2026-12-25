@@ -7,6 +7,7 @@ import type { Socket } from "socket.io-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthSocket } from "@/hooks/useAuthSocket";
+import { ICE_SERVERS } from "@/lib/config";
 import { getVoiceSocket } from "@/lib/voiceSocket";
 
 import { soundFx } from "@/lib/soundFx";
@@ -802,20 +803,7 @@ export default function VoiceRoom() {
 
       const sendTransport = device.createSendTransport({
         ...sendParams,
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-          {
-            urls: "turn:demo-discord.duckdns.org:3478?transport=tcp",
-            username: "demo",
-            credential: "strongpassword"
-          },
-          {
-            urls: "turns:demo-discord.duckdns.org:5349",
-            username: "demo",
-            credential: "strongpassword"
-          }
-        ]
+        iceServers: ICE_SERVERS,
       });
       sendTransportRef.current = sendTransport;
 
@@ -848,20 +836,7 @@ export default function VoiceRoom() {
 
      const recvTransport = device.createRecvTransport({
         ...recvParams,
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-          {
-            urls: "turn:demo-discord.duckdns.org:3478?transport=tcp",
-            username: "demo",
-            credential: "strongpassword"
-          },
-          {
-            urls: "turns:demo-discord.duckdns.org:5349",
-            username: "demo",
-            credential: "strongpassword"
-          }
-        ]
+        iceServers: ICE_SERVERS,
       });
       recvTransportRef.current = recvTransport;
 

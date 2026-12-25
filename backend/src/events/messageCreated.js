@@ -5,6 +5,9 @@ import { eventBus }
 import { EVENTS }
   from "./events.js";
 
+import { ENV }
+  from "../utils/env.js";
+
 import { notificationQueue }
   from "../queues/notification.queue.js";
 
@@ -18,12 +21,12 @@ eventBus.on(
 
       await Promise.all([
       
-      notificationQueue.add(
+      ENV.NOTIFICATIONS_ENABLED && notificationQueue.add(
         "message-notification",
         payload
       ),
 
-      analyticsQueue.add(
+      ENV.ANALYTICS_ENABLED && analyticsQueue.add(
         "message-created",
         payload
       ),]);

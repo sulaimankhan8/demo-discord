@@ -11,7 +11,13 @@ import { CHANNELS } from "../redis/pubsub/channels.js";
 
 const STREAM = "stream:messages";
 const GROUP = "message-consumers";
-const CONSUMER = `worker-${process.pid}`;
+// A fixed name lets a restarted worker pick up the entries it had read but not saved.
+const CONSUMER = process.env.WORKER_NAME || `worker-${process.pid}`;
+
+// Waiting for new entries holds up a connection, so it gets its own. On the shared one, every
+// confirmation would wait until the next entry arrives or the wait runs out.
+const reader = redis.duplicate();
+reader.on("error", (err) => console.error("[Reader]", err.message));
 
 /* ---------------- CONFIG ---------------- */
 const BATCH_SIZE = 1000;
@@ -40,6 +46,8 @@ let lastReadTime = Date.now();
 /* ---------------- STATE ---------------- */
 const buffer = [];
 let flushSemaphore = 0;
+let failedFlushes = 0;
+let retryAt = 0;
 let oldestMessageTime = Date.now();
 
 /* ---------------- HELPERS ---------------- */
@@ -75,6 +83,7 @@ async function moveToDLQ(message, reason) {
 async function flushMessages() {
   if (flushSemaphore >= MAX_CONCURRENT_FLUSHES) return;
   if (buffer.length === 0) return;
+  if (Date.now() < retryAt) return;
 
   flushSemaphore++;
   let batch = [];
@@ -116,6 +125,8 @@ async function flushMessages() {
       .returning({
         snowflake: messages.snowflake,
       });
+
+    failedFlushes = 0;
 
     const insertedCount = inserted.length;
     const duplicatesCount = validMessages.length - insertedCount;
@@ -174,7 +185,10 @@ async function flushMessages() {
       oldestMessageTime = Date.now();
     }
   } catch (err) {
-    console.error("[FLUSH ERROR]", err.message);
+    // Wait longer after each failure, so a database outage isn't hammered 20 times a second.
+    retryAt = Date.now() + Math.min(2 ** failedFlushes * 500, 30000);
+    failedFlushes++;
+    console.error(`[FLUSH ERROR] try ${failedFlushes}:`, err.cause?.message || err.message);
     buffer.unshift(...batch);
   } finally {
     flushSemaphore--;
@@ -186,12 +200,14 @@ async function recoverPendingMessages() {
   let startId = "0-0";
 
   try {
+
     while (true) {
       const result = await redis.xautoclaim(
         STREAM,
         GROUP,
         CONSUMER,
-        RECOVERY_IDLE_TIME,
+        // With a fixed name this is the only worker, so nothing pending belongs to another.
+        process.env.WORKER_NAME ? 0 : RECOVERY_IDLE_TIME,
         startId,
         "COUNT",
         2000
@@ -228,13 +244,15 @@ async function recoverPendingMessages() {
           await redis.xack(STREAM, GROUP, id);
         }
       }
+
+      if (startId === "0-0") break; // reached the end
     }
 
     if (buffer.length > 0) {
       await flushMessages();
     }
-  } catch {
-    // intentionally ignored
+  } catch (err) {
+    console.error("[RECOVERY ERROR]", err.message);
   }
 }
 
@@ -254,7 +272,7 @@ setInterval(() => {
 /* ---------------- METRICS MONITORING ---------------- */
 const INSTANCE = process.env.NODE_APP_INSTANCE || "0";
 
-if (INSTANCE === "0") {
+if (INSTANCE === "0" && process.env.DEBUG_METRICS === "1") {
   setInterval(() => {
     const uptime = Math.round((Date.now() - startTime) / 1000);
     const loss = totalRead - totalInserted - totalDuplicates;
@@ -285,7 +303,7 @@ async function consumeNewMessages() {
 
   while (true) {
     try {
-      const data = await redis.xreadgroup(
+      const data = await reader.xreadgroup(
         "GROUP",
         GROUP,
         CONSUMER,

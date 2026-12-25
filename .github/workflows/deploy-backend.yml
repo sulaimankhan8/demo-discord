@@ -1,0 +1,74 @@
+name: Backend
+
+on:
+  push:
+    branches: [deployment]
+    paths: ["backend/**", "deploy/**", ".github/workflows/deploy-backend.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/sulaimankhan8/demo-discord-backend
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci && npm test
+        working-directory: backend
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Runs only after you set the repository variable DEPLOY_ENABLED to true (guide, step 9).
+  deploy:
+    needs: build
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SERVER: deploy@${{ secrets.SERVER_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Update the server
+        run: |
+          scp deploy/docker-compose.yml "$SERVER:/opt/apps/demo-discord/"
+          ssh "$SERVER" "cd /opt/apps/demo-discord \
+            && sed -i -e '/^IMAGE_TAG=/d' -e '/^$/d' .env && printf '\nIMAGE_TAG=%s\n' ${{ github.sha }} >> .env \
+            && docker compose pull -q \
+            && docker compose up -d --remove-orphans --wait --wait-timeout 120 \
+            && docker image prune -af --filter until=168h"

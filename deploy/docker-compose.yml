@@ -1,0 +1,89 @@
+# Demo Discord on the server. Guide: docs/16_DEPLOYMENT_GUIDE.md
+name: demo-discord
+
+x-backend: &backend
+  image: ghcr.io/sulaimankhan8/demo-discord-backend:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  init: true
+  env_file:
+    - path: .env
+      required: false
+  depends_on:
+    redis:
+      condition: service_healthy
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  REDIS_URL: redis://redis:6379
+  STREAM_MAXLEN: "50000"
+  # Nothing in the app shows notifications yet, so they would only fill the database.
+  NOTIFICATIONS_ENABLED: "0"
+  DB_POOL_MAX: "2"
+  NODE_OPTIONS: --max-old-space-size=96
+
+services:
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      PORT: "4000"
+      DB_POOL_MAX: "3"
+      NODE_OPTIONS: --max-old-space-size=384
+      # One voice worker per CPU core. If you change these, change the ports below and the firewall.
+      MEDIASOUP_WORKERS: "2"
+      RTC_PORT: "44444"
+    ports:
+      - "127.0.0.1:4000:4000" # only Nginx can reach it
+      - "44444-44445:44444-44445/udp" # voice and video
+      - "44444-44445:44444-44445/tcp" # the same, for networks that block UDP
+    mem_limit: 800m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  message-worker:
+    <<: *backend
+    command: ["node", "src/workers/messageStreamConsumer.worker.js"]
+    environment:
+      <<: *backend-env
+      WORKER_NAME: message-worker
+    mem_limit: 180m
+
+  reaction-worker:
+    <<: *backend
+    command: ["node", "src/workers/reactionStreamConsumer.worker.js"]
+    environment:
+      <<: *backend-env
+      WORKER_NAME: reaction-worker
+    mem_limit: 180m
+
+  analytics-worker:
+    <<: *backend
+    command: ["node", "src/workers/analytics.worker.js"]
+    environment:
+      <<: *backend-env
+    mem_limit: 180m
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # noeviction: Redis holds messages that aren't in the database yet, so it must never drop keys.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    mem_limit: 400m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+volumes:
+  redis_data:

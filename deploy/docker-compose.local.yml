@@ -1,0 +1,43 @@
+# Runs the production setup on your own computer, with a throwaway database:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+x-local: &local
+  image: demo-discord-backend:local
+  env_file: !reset []
+
+x-local-env: &local-env
+  DATABASE_URL: postgres://postgres:local@postgres:5432/discord
+
+services:
+  api:
+    <<: *local
+    build: ../backend
+    environment:
+      <<: *local-env
+      PUBLIC_IP: ${LOCAL_PUBLIC_IP:-127.0.0.1}
+      # 127.0.0.1 is refused in production mode, which is right for a server but not here.
+      NODE_ENV: local
+      CORS_ORIGINS: http://localhost:3000
+
+  message-worker:
+    <<: *local
+    environment: *local-env
+
+  reaction-worker:
+    <<: *local
+    environment: *local-env
+
+  analytics-worker:
+    <<: *local
+    environment: *local-env
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: discord
+    ports:
+      - "127.0.0.1:15433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10

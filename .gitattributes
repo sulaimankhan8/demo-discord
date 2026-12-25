@@ -1,0 +1,5 @@
+# These run on Linux, where Windows line endings break them.
+deploy/** text eol=lf
+.github/** text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf

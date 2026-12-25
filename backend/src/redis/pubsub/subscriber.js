@@ -8,8 +8,7 @@ export const subscriber = new Redis(ENV.REDIS_URL, {
   connectTimeout: 10000,
   commandTimeout: 5000,
   retryStrategy: (times) => {
-    console.log(`[SUBSCRIBER] Retry attempt ${times}`);
-    if (times > 10) return null;
+    if (times === 1 || times % 10 === 0) console.log(`[SUBSCRIBER] Retry attempt ${times}`);
     return Math.min(times * 100, 3000);
   },
 });

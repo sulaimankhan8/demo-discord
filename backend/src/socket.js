@@ -21,6 +21,8 @@ import {
   canSendMessage,
 } from "./redis/ratelimiter.js";
 
+import { isAllowedOrigin } from "./utils/origins.js";
+import { guardSocket } from "./utils/guardSocket.js";
 import Snowflake from "./snowflake.js";
 import { eventBus } from "./events/eventBus.js";
 import { EVENTS } from "./events/events.js";
@@ -37,6 +39,9 @@ const MAX_CONTENT_LENGTH = 2000;
 const MAX_USERNAME_LENGTH = 32;
 const MAX_CLIENTS = 2000;
 const ALLOWED_EMOJIS = new Set(["like", "heart", "fire", "star"]);
+
+// Postgres text can't hold a null character; one stored message with it would block all saving.
+const cleanText = (value) => (typeof value === "string" ? value.replaceAll("\0", "").trim() : "");
 
 /* ---------------- STATE ---------------- */
 let io;
@@ -120,7 +125,8 @@ async function initAckSubscriber() {
 /* ---------------- SOCKET ---------------- */
 export function initSocket(server) {
   io = new Server(server, {
-    cors: { origin: "*" },
+    // Browsers don't apply CORS to WebSockets, so the origin is checked here.
+    allowRequest: (req, callback) => callback(null, isAllowedOrigin(req.headers.origin)),
     transports: ["websocket"],
     allowUpgrades: false,
     pingInterval: 20000,
@@ -133,18 +139,18 @@ export function initSocket(server) {
     console.error("[SOCKET] Ack subscriber failed to start:", err)
   );
 
-  io.on("connection", async (socket) => {
+  io.on("connection", (socket) => {
+    guardSocket(socket);
     socket.join("global-chat");
 
-    const users = await getOnlineUsers();
-    socket.emit("presence:update", { users });
+    // Not awaited: events that arrive before the handlers below exist would be lost.
+    getOnlineUsers()
+      .then((users) => socket.emit("presence:update", { users }))
+      .catch((err) => console.error("[Socket] online users:", err.message));
 
     socket.on("presence:online", async (payload) => {
-      const userId = typeof payload?.userId === "string" ? payload.userId.slice(0, 64) : null;
-      const username =
-        typeof payload?.username === "string"
-          ? payload.username.trim().slice(0, MAX_USERNAME_LENGTH)
-          : null;
+      const userId = cleanText(payload?.userId).slice(0, 64);
+      const username = cleanText(payload?.username).slice(0, MAX_USERNAME_LENGTH);
       if (!userId || !username) return;
 
       socket.userId = userId;
@@ -205,8 +211,7 @@ export function initSocket(server) {
         // the message payload, so a client can't spoof another user.
         const userId = socket.userId;
         const username = socket.username;
-        const content =
-          typeof payload?.content === "string" ? payload.content.trim() : "";
+        const content = cleanText(payload?.content);
 
         if (!userId || !username) {
           ack?.({ ok: false, error: "Not identified. Send presence:online first." });

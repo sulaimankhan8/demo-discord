@@ -1,5 +1,6 @@
 import { eventBus } from "./eventBus.js";
 import { EVENTS } from "./events.js";
+import { ENV } from "../utils/env.js";
 
 import {
   analyticsQueue,
@@ -8,6 +9,7 @@ import {
 eventBus.on(
   EVENTS.USER_ONLINE,
   async (payload) => {
+    if (!ENV.ANALYTICS_ENABLED) return;
 
     try {
 
@@ -31,6 +33,7 @@ eventBus.on(
 eventBus.on(
   EVENTS.USER_OFFLINE,
   async (payload) => {
+    if (!ENV.ANALYTICS_ENABLED) return;
 
     try {
 

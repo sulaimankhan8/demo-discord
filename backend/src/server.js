@@ -3,10 +3,15 @@ import http from "http";
 import https from "https";
 import app from "./app.js";
 import { initSocket } from "./socket.js";
-import { ENV } from "./utils/env.js";
+import { assertServerEnv, ENV } from "./utils/env.js";
 import { initMediasoup } from "./voice/mediasoup.js";
 import "./events/index.js";
 import { setupMessageStream } from "./workers/messageStreamSetup.js";
+
+assertServerEnv();
+
+// A failed Redis or database call in one socket handler must not end everyone's calls.
+process.on("unhandledRejection", (err) => console.error("[UNHANDLED REJECTION]", err));
 
 // Serve HTTPS when a cert is configured, so browsers on other LAN machines
 // allow camera/mic access (they only do on https:// or localhost).
