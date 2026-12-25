@@ -41,4 +41,4 @@ usermod -aG docker deploy
 install -d -o deploy -g deploy -m 750 /opt/apps /opt/apps/demo-discord
 install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
 
-echo "Done. Next: step 5 in docs/16_DEPLOYMENT_GUIDE.md"
+echo "Done. Next: step 3, point 3, in docs/16_DEPLOYMENT_GUIDE.md"

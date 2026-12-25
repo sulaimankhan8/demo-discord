@@ -16,6 +16,7 @@ Welcome to the comprehensive technical documentation and architectural analysis 
 | **[06. UI/UX Design System & Architectural Redesign](./06_UI_UX_DESIGN_SYSTEM_AND_PROPOSALS.md)** | Studio-grade design system: Obsidian dark palettes, typography hierarchy, 3-column Discord shell, acoustic voice stage, and wireframe specs. |
 | **[07. High-Load Message Reactions Architecture](./07_HIGH_LOAD_MESSAGE_REACTIONS_ARCHITECTURE.md)** | Distributed architecture specification for high-load reactions: In-memory atomic Lua toggles, 250ms sliding-window fan-out coalescing, zero-join database schemas, and sharded counters. |
 | **[08. Offline BLE Mesh Implementation Plan](./08_OFFLINE_BLE_MESH_IMPLEMENTATION_PLAN.md)** | Plan for a third, internet-free text channel: Capacitor wrap, native BLE link plugin, TypeScript mesh router (flooding, TTL, dedup, store-and-forward), packet format, keys and encryption, phased rollout. |
+| **[16. Deployment Guide](./16_DEPLOYMENT_GUIDE.md)** | Putting the backend on your own server, step by step: server, database, Docker, Nginx, Certbot, automatic updates and problems. |
 
 ---
 

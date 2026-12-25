@@ -44,7 +44,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Runs only after you set the repository variable DEPLOY_ENABLED to true (guide, step 9).
+  # Runs only after you set the repository variable DEPLOY_ENABLED to true (guide, step 11).
   deploy:
     needs: build
     if: vars.DEPLOY_ENABLED == 'true'
